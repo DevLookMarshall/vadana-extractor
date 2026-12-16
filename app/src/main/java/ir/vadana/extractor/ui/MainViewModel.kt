@@ -37,6 +37,7 @@ data class UiState(
     val statusText: String = "لینک ضبط‌شده وادانا را وارد کنید",
     val progress: Int = 0,
     val error: String? = null,
+    val logs: List<String> = emptyList(),
     val outputFiles: List<File> = emptyList()
 )
 
@@ -45,6 +46,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var currentJob: Job? = null
+    private val timeFmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
 
     private val outputRoot: File
         get() {
@@ -55,6 +57,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         refreshOutputFiles()
+    }
+
+    fun log(msg: String) {
+        val ts = timeFmt.format(java.util.Date())
+        val line = "[$ts] $msg"
+        _state.update { s ->
+            val next = (s.logs + line).takeLast(200)
+            s.copy(logs = next)
+        }
+    }
+
+    fun clearLogs() {
+        _state.update { it.copy(logs = emptyList()) }
     }
 
     fun onUrlChange(newUrl: String) {
@@ -100,7 +115,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         currentJob?.cancel()
         currentJob = viewModelScope.launch(Dispatchers.IO) {
-            _state.update { it.copy(isRunning = true, error = null, progress = 2, statusText = "بررسی لینک کلاس...") }
+            _state.update { it.copy(isRunning = true, error = null, logs = emptyList(), progress = 2, statusText = "بررسی لینک کلاس...") }
+            log("START mode=${mode.name} quality=${quality.name}")
+            log("URL host=${parsed.host} recId=${parsed.recId} hasToken=${parsed.token.isNotEmpty()}")
             ExtractionService.start(ctx, "شروع دانلود از وادانا...")
 
             val workDir = File(ctx.cacheDir, "work_${parsed.recId}_${System.currentTimeMillis()}").apply { mkdirs() }
@@ -110,39 +127,59 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
                 val zipFile = File(workDir, "${rec.recId}.zip")
                 updateProgress("در حال دانلود پکیج کلاس...", 5)
-                try {
-                    client.downloadPackage(rec.recId, zipFile) { got, total ->
-                        val pct = if (total > 0) (5 + (got * 15 / total).toInt()).coerceIn(5, 20) else 10
-                        val mb = got / (1024 * 1024)
-                        updateProgress("در حال دانلود پکیج ($mb مگابایت)...", pct)
+                var dlStartMs = System.currentTimeMillis()
+                var lastLogMs = 0L
+                val dlProgress: (Long, Long) -> Unit = { got, total ->
+                    val now = System.currentTimeMillis()
+                    val elapsedSec = ((now - dlStartMs).coerceAtLeast(1L)) / 1000.0
+                    val speedKbs = (got / 1024.0) / elapsedSec
+                    val speedStr = if (speedKbs >= 1024) String.format(java.util.Locale.US, "%.1f MB/s", speedKbs / 1024.0)
+                    else String.format(java.util.Locale.US, "%.0f KB/s", speedKbs)
+                    val mbGot = String.format(java.util.Locale.US, "%.1f", got / (1024.0 * 1024.0))
+                    val mbTotal = if (total > 0) String.format(java.util.Locale.US, "/%.1f MB", total / (1024.0 * 1024.0)) else " MB"
+                    val pct = if (total > 0) (5 + (got * 15 / total).toInt()).coerceIn(5, 20) else 10
+                    updateProgress("دانلود پکیج: $mbGot$mbTotal ($speedStr)", pct)
+                    if (now - lastLogMs >= 2500L) {
+                        lastLogMs = now
+                        log("DL ZIP: $mbGot$mbTotal @ $speedStr")
                     }
+                }
+                try {
+                    client.downloadPackage(rec.recId, zipFile, onProgress = dlProgress)
                 } catch (e: Exception) {
+                    log("Direct ZIP failed: ${e.message}. Trying room resolve...")
                     val resolved = RecordingParser.resolveRoomRecording(rec)
                     if (resolved != null && resolved != rec.recId) {
+                        log("Resolved room -> recId=$resolved")
                         rec = rec.copy(recId = resolved)
-                        client.downloadPackage(rec.recId, zipFile) { got, total ->
-                            val pct = if (total > 0) (5 + (got * 15 / total).toInt()).coerceIn(5, 20) else 10
-                            val mb = got / (1024 * 1024)
-                            updateProgress("در حال دانلود پکیج ($mb مگابایت)...", pct)
-                        }
+                        dlStartMs = System.currentTimeMillis()
+                        client.downloadPackage(rec.recId, zipFile, onProgress = dlProgress)
                     } else {
                         throw e
                     }
                 }
+                log("ZIP downloaded: ${String.format(java.util.Locale.US, "%.2f", zipFile.length() / (1024.0 * 1024.0))} MB")
 
                 val sessionOutDir = File(outputRoot, rec.recId).apply { mkdirs() }
 
                 ZipFile(zipFile).use { zf ->
+                    val entryNames = zf.entries().asSequence().map { it.name }.toList()
+                    val flvCount = entryNames.count { it.endsWith(".flv", true) }
+                    val ftCount = entryNames.count { it.startsWith("ftcontent", true) && it.endsWith(".xml", true) }
+                    log("ZIP entries=${entryNames.size}, flv=$flvCount, ftcontent=$ftCount, hasIdx=${"indexstream.xml" in entryNames}")
+
                     when (mode) {
                         OutputMode.SLIDES -> {
                             updateProgress("در حال دانلود اسلایدها و فایل‌ها...", 35)
                             val saved = SlidesExtractor.downloadSlides(client, zf, sessionOutDir) { done, total ->
                                 val pct = 35 + (60 * done / total.coerceAtLeast(1))
+                                log("Slide $done/$total done")
                                 updateProgress("دانلود فایل $done از $total...", pct)
                             }
                             if (saved.isEmpty()) {
                                 throw RuntimeException("هیچ فایل یا اسلاید اشتراک‌گذاری‌شده‌ای در این کلاس پیدا نشد.")
                             }
+                            log("Saved ${saved.size} slides")
                             updateProgress("تعداد ${saved.size} فایل ذخیره شد!", 100)
                         }
 
@@ -150,14 +187,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             updateProgress("دانلود اسلایدهای پس‌زمینه (در صورت وجود)...", 25)
                             val slidesDir = File(workDir, "slides")
                             val pdfs = try {
-                                SlidesExtractor.downloadSlides(client, zf, slidesDir, exts = setOf(".pdf"))
-                            } catch (_: Exception) {
+                                SlidesExtractor.downloadSlides(client, zf, slidesDir, exts = setOf(".pdf")) { d, t ->
+                                    log("BG slide $d/$t")
+                                }
+                            } catch (e: Exception) {
+                                log("BG slides skipped: ${e.message}")
                                 emptyList()
                             }
                             updateProgress("در حال ساخت PDF وایت‌بورد...", 55)
                             val outPdf = File(sessionOutDir, "${rec.recId}_whiteboard.pdf")
                             val res = WhiteboardEngine.makePdf(zf, outPdf, pdfPaths = pdfs)
                                 ?: throw RuntimeException("محتوای وایت‌بوردی در این کلاس یافت نشد.")
+                            log("Whiteboard PDF ready: ${res.name} (${res.length() / 1024} KB)")
                             updateProgress("PDF وایت‌بورد آماده شد: ${res.name}", 100)
                         }
 
@@ -167,6 +208,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             val res = TimelineAndAudio.extractAudio(zf, workDir, outAudio) { fr ->
                                 updateProgress("استخراج صدا...", 35 + (fr * 60).toInt())
                             } ?: throw RuntimeException("فایل صوتی در این کلاس یافت نشد.")
+                            log("Audio ready: ${res.name} (${res.length() / 1024} KB)")
                             updateProgress("فایل صوتی آماده شد: ${res.name}", 100)
                         }
 
@@ -176,11 +218,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             val pdfs = try {
                                 SlidesExtractor.downloadSlides(client, zf, slidesDir, exts = setOf(".pdf")) { done, total ->
                                     val pct = 21 + (4 * done / total.coerceAtLeast(1))
+                                    log("BG slide $done/$total")
                                     updateProgress("دانلود اسلاید پس‌زمینه ($done/$total)...", pct)
                                 }
-                            } catch (_: Exception) {
+                            } catch (e: Exception) {
+                                log("BG slides error: ${e.message}")
                                 emptyList()
                             }
+                            log("BG PDFs downloaded: ${pdfs.size}")
                             val outMp4 = File(sessionOutDir, "${rec.recId}_${quality.name.lowercase()}.mp4")
                             val res = VideoEngine.makeFullVideo(
                                 zf = zf,
@@ -189,15 +234,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 pdfPaths = pdfs,
                                 quality = quality
                             ) { stage, pct ->
+                                log("[$pct%] $stage")
                                 updateProgress(stage, pct)
                             }
                             if (res == null) {
+                                log("No video content; falling back to audio...")
                                 updateProgress("ویدیو نداشت؛ در حال استخراج صدا...", 60)
                                 val fallbackAudio = File(sessionOutDir, "${rec.recId}_audio.m4a")
                                 TimelineAndAudio.extractAudio(zf, workDir, fallbackAudio)
                                     ?: throw RuntimeException("محتوای ویدیویی یا صوتی قابل استخراج در این کلاس یافت نشد.")
+                                log("Fallback audio saved: ${fallbackAudio.name}")
                                 updateProgress("فقط صدا موجود بود و ذخیره شد!", 100)
                             } else {
+                                log("MP4 ready: ${res.name} (${res.length() / (1024 * 1024)} MB)")
                                 updateProgress("ویدیو با موفقیت ساخته شد!", 100)
                             }
                         }
@@ -206,6 +255,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 refreshOutputFiles()
                 _state.update { it.copy(isRunning = false) }
             } catch (e: Exception) {
+                log("ERROR: ${e.javaClass.simpleName}: ${e.message}")
                 _state.update {
                     it.copy(
                         isRunning = false,

@@ -252,6 +252,51 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                 }
             }
 
+            if (state.logs.isNotEmpty()) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1120)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "لاگ زنده (${state.logs.size})",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = Color(0xFF38BDF8)
+                                )
+                                Button(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val text = state.logs.joinToString("\n")
+                                        cm.setPrimaryClip(android.content.ClipData.newPlainText("VadanaLog", text))
+                                        android.widget.Toast.makeText(context, "لاگ کپی شد!", android.widget.Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text("کپی لاگ", fontSize = 12.sp)
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = state.logs.takeLast(25).joinToString("\n"),
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    color = Color(0xFFCBD5E1),
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (state.outputFiles.isNotEmpty()) {
                 item {
                     Text(
