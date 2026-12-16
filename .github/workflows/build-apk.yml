@@ -1,4 +1,4 @@
-name: Build & Release Android APK
+name: Build & Release Signed Android APK
 
 on:
   push:
@@ -25,24 +25,29 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Decode Release Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/vadana-release.jks"
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: VadanaExtractor-v1.1.0
-          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/vadana-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
 
-      - name: Publish APK to v1.0.0 Release
+      - name: Publish Signed APK to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk VadanaExtractor-v1.1.0.apk
+          cp app/build/outputs/apk/release/app-release.apk VadanaExtractor.apk
           if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 VadanaExtractor-v1.1.0.apk --clobber
+            gh release upload v1.0.0 VadanaExtractor.apk --clobber
           else
-            gh release create v1.0.0 VadanaExtractor-v1.1.0.apk \
-              --title "Vadana Extractor v1.1.0" \
-              --notes "Native Android app (Kotlin + Jetpack Compose + FFmpegKit)."
+            gh release create v1.0.0 VadanaExtractor.apk \
+              --title "Vadana Extractor" \
+              --notes "Signed Release APK (Kotlin + Jetpack Compose + FFmpegKit)."
           fi
