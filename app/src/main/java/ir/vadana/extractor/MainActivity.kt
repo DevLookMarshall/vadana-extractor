@@ -7,9 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,10 +18,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,7 +43,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -81,12 +79,16 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -96,6 +98,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,7 +113,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.vadana.extractor.core.RecordingParser
@@ -118,6 +120,7 @@ import ir.vadana.extractor.core.VideoQuality
 import ir.vadana.extractor.ui.MainViewModel
 import ir.vadana.extractor.ui.OutputMode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
@@ -128,15 +131,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        )
+        enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent {
-            VadanaExpressiveTheme {
+            VadanaMaterialYouTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     VadanaAppScreen()
                 }
@@ -146,12 +146,15 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun VadanaExpressiveTheme(content: @Composable () -> Unit) {
+private fun VadanaMaterialYouTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit
+) {
     val context = LocalContext.current
-    val colorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        dynamicDarkColorScheme(context)
-    } else {
-        darkColorScheme(
+    val colorScheme = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && darkTheme -> dynamicDarkColorScheme(context)
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !darkTheme -> dynamicLightColorScheme(context)
+        darkTheme -> darkColorScheme(
             primary = Color(0xFF8CD0FF),
             onPrimary = Color(0xFF00344E),
             primaryContainer = Color(0xFF004B6F),
@@ -161,21 +164,46 @@ private fun VadanaExpressiveTheme(content: @Composable () -> Unit) {
             secondaryContainer = Color(0xFF39485B),
             onSecondaryContainer = Color(0xFFD4E4FB),
             tertiary = Color(0xFFD2BFFA),
-            background = Color(0xFF0D1117),
-            onBackground = Color(0xFFE6EDF5),
-            surface = Color(0xFF0D1117),
-            onSurface = Color(0xFFE6EDF5),
-            surfaceVariant = Color(0xFF1A222E),
-            onSurfaceVariant = Color(0xFFA7B4C7),
-            surfaceContainerLowest = Color(0xFF090C11),
-            surfaceContainerLow = Color(0xFF131922),
-            surfaceContainer = Color(0xFF171E29),
-            surfaceContainerHigh = Color(0xFF202938),
-            surfaceContainerHighest = Color(0xFF2A3547),
-            outlineVariant = Color(0xFF2F3B4E),
+            background = Color(0xFF0E1319),
+            onBackground = Color(0xFFE3E9F0),
+            surface = Color(0xFF0E1319),
+            onSurface = Color(0xFFE3E9F0),
+            surfaceVariant = Color(0xFF1C242F),
+            onSurfaceVariant = Color(0xFFA9B6C8),
+            surfaceContainerLowest = Color(0xFF0A0E13),
+            surfaceContainerLow = Color(0xFF141B23),
+            surfaceContainer = Color(0xFF19212B),
+            surfaceContainerHigh = Color(0xFF222C39),
+            surfaceContainerHighest = Color(0xFF2C3747),
+            outlineVariant = Color(0xFF334052),
             error = Color(0xFFFFB4AB),
             errorContainer = Color(0xFF5C1515),
             onErrorContainer = Color(0xFFFFDAD6)
+        )
+        else -> lightColorScheme(
+            primary = Color(0xFF006398),
+            onPrimary = Color(0xFFFFFFFF),
+            primaryContainer = Color(0xFFCDE5FF),
+            onPrimaryContainer = Color(0xFF001D32),
+            secondary = Color(0xFF51606F),
+            onSecondary = Color(0xFFFFFFFF),
+            secondaryContainer = Color(0xFFD5E4F7),
+            onSecondaryContainer = Color(0xFF0E1D2A),
+            background = Color(0xFFF7F9FC),
+            onBackground = Color(0xFF181C20),
+            surface = Color(0xFFF7F9FC),
+            onSurface = Color(0xFF181C20),
+            surfaceVariant = Color(0xFFDFE3EB),
+            onSurfaceVariant = Color(0xFF42474E),
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+            surfaceContainerLow = Color(0xFFF1F4F9),
+            surfaceContainer = Color(0xFFEBEEF4),
+            surfaceContainerHigh = Color(0xFFE5E8EE),
+            surfaceContainerHighest = Color(0xFFDFE3E9),
+            outlineVariant = Color(0xFFC2C7CF),
+            error = Color(0xFFBA1A1A),
+            errorContainer = Color(0xFFFFDAD6),
+            onErrorContainer = Color(0xFF410002)
         )
     }
     MaterialTheme(colorScheme = colorScheme, content = content)
@@ -186,9 +214,12 @@ private fun VadanaExpressiveTheme(content: @Composable () -> Unit) {
 fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var logsExpanded by remember { mutableStateOf(false) }
 
     val cs = MaterialTheme.colorScheme
+    val ty = MaterialTheme.typography
 
     if (state.showNameSheet) {
         FileNameBottomSheet(
@@ -205,77 +236,43 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
     }
 
     Scaffold(
-        containerColor = cs.background
+        containerColor = cs.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Expressive Hero Header
+            // Clean Header (no decorative version badge)
             item {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = cs.primaryContainer,
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = cs.onPrimaryContainer,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Vadana Extractor",
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = cs.onBackground,
-                                letterSpacing = (-0.3).sp
-                            )
-                            Text(
-                                text = "ویدیو، وایت‌بورد و جزوه‌های وادانا",
-                                fontSize = 12.sp,
-                                color = cs.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = cs.surfaceContainerHigh
-                    ) {
-                        Text(
-                            text = "v1.4",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.primary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
+                    Text(
+                        text = "Vadana Extractor",
+                        style = ty.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onBackground
+                    )
+                    Text(
+                        text = "استخراج ویدیو، وایت‌بورد PDF و جزوه‌های وادانا",
+                        style = ty.bodyMedium,
+                        color = cs.onSurfaceVariant
+                    )
                 }
             }
 
-            // Expressive Link Input Container
+            // Link Input Surface
             item {
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = cs.surfaceContainerLow,
-                    tonalElevation = 2.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -290,12 +287,11 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                 imageVector = Icons.Rounded.Link,
                                 contentDescription = null,
                                 tint = cs.primary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                             Text(
                                 text = "لینک جلسه ضبط‌شده",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                style = ty.titleSmall,
                                 color = cs.onSurface
                             )
                         }
@@ -307,13 +303,13 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                             placeholder = {
                                 Text(
                                     "https://vadavc13.ec.iau.ir/...",
-                                    fontSize = 13.sp,
-                                    color = cs.onSurfaceVariant.copy(alpha = 0.6f)
+                                    style = ty.bodyMedium,
+                                    color = cs.onSurfaceVariant.copy(alpha = 0.65f)
                                 )
                             },
                             singleLine = true,
                             enabled = !state.isRunning,
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = cs.primary,
                                 unfocusedBorderColor = cs.outlineVariant,
@@ -325,8 +321,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                     IconButton(onClick = { vm.onUrlChange("") }) {
                                         Icon(
                                             Icons.Rounded.Close,
-                                            contentDescription = "Clear",
-                                            modifier = Modifier.size(20.dp)
+                                            contentDescription = "پاک کردن لینک"
                                         )
                                     }
                                 }
@@ -335,7 +330,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             FilledTonalButton(
                                 onClick = {
@@ -344,27 +339,27 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                     if (!clip.isNullOrBlank()) {
                                         vm.onUrlChange(clip.trim(), autoOpenSheet = true)
                                     } else {
-                                        Toast.makeText(context, "کلیپ‌بورد خالی است", Toast.LENGTH_SHORT).show()
+                                        scope.launch { snackbarHostState.showSnackbar("کلیپ‌بورد خالی است") }
                                     }
                                 },
                                 enabled = !state.isRunning,
                                 shape = CircleShape,
-                                modifier = Modifier.weight(1f).height(46.dp)
+                                modifier = Modifier.weight(1f).height(48.dp)
                             ) {
                                 Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("جای‌گذاری لینک", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("جای‌گذاری لینک", style = ty.labelLarge)
                             }
 
                             if (!state.isRunning) {
                                 Button(
                                     onClick = vm::openNameSheetIfValid,
                                     shape = CircleShape,
-                                    modifier = Modifier.weight(1.25f).height(46.dp)
+                                    modifier = Modifier.weight(1.2f).height(48.dp)
                                 ) {
                                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("انتخاب نام و شروع", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text("ادامه و شروع", style = ty.labelLarge)
                                 }
                             }
                         }
@@ -372,12 +367,11 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                 }
             }
 
-            // Expressive 2x2 Output Mode Selector + Quality Pills
+            // Output Mode Selector + Quality Segmented Pill
             item {
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = cs.surfaceContainerLow,
-                    tonalElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -386,18 +380,17 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                     ) {
                         Text(
                             text = "نوع خروجی",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = ty.titleSmall,
                             color = cs.onSurface
                         )
 
                         val modes = OutputMode.entries
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                ModeExpressiveCard(
+                                ModeTonalCard(
                                     mode = modes[0],
                                     icon = Icons.Rounded.Movie,
                                     selected = state.mode == modes[0],
@@ -405,7 +398,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                     onClick = { vm.onModeChange(modes[0]) },
                                     modifier = Modifier.weight(1f)
                                 )
-                                ModeExpressiveCard(
+                                ModeTonalCard(
                                     mode = modes[1],
                                     icon = Icons.Rounded.Draw,
                                     selected = state.mode == modes[1],
@@ -416,9 +409,9 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                ModeExpressiveCard(
+                                ModeTonalCard(
                                     mode = modes[2],
                                     icon = Icons.Rounded.Slideshow,
                                     selected = state.mode == modes[2],
@@ -426,7 +419,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                     onClick = { vm.onModeChange(modes[2]) },
                                     modifier = Modifier.weight(1f)
                                 )
-                                ModeExpressiveCard(
+                                ModeTonalCard(
                                     mode = modes[3],
                                     icon = Icons.Rounded.GraphicEq,
                                     selected = state.mode == modes[3],
@@ -445,8 +438,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     text = "کیفیت ویدیو",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    style = ty.labelMedium,
                                     color = cs.onSurfaceVariant,
                                     modifier = Modifier.padding(top = 4.dp)
                                 )
@@ -472,10 +464,10 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f)
+                                                    .height(44.dp)
                                                     .clip(CircleShape)
                                                     .background(bg)
-                                                    .clickable(enabled = !state.isRunning) { vm.onQualityChange(q) }
-                                                    .padding(vertical = 10.dp),
+                                                    .clickable(enabled = !state.isRunning) { vm.onQualityChange(q) },
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
@@ -484,7 +476,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                                         VideoQuality.FHD_1080 -> "1080p"
                                                         VideoQuality.QHD_1440 -> "1440p"
                                                     },
-                                                    fontSize = 12.sp,
+                                                    style = ty.labelMedium,
                                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                                     color = fg
                                                 )
@@ -498,7 +490,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                 }
             }
 
-            // Live Expressive Progress Card
+            // Live Progress Surface
             item {
                 AnimatedVisibility(
                     visible = state.isRunning,
@@ -520,13 +512,12 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                     val timerText = String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
 
                     Surface(
-                        shape = RoundedCornerShape(28.dp),
+                        shape = RoundedCornerShape(24.dp),
                         color = cs.surfaceContainerHigh,
-                        tonalElevation = 4.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(18.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
@@ -546,8 +537,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                     Spacer(Modifier.width(10.dp))
                                     Text(
                                         text = state.statusText,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        style = ty.bodyMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         color = cs.onSurface
@@ -560,7 +550,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                 ) {
                                     Text(
                                         text = "${state.progress}%  $timerText",
-                                        fontSize = 12.sp,
+                                        style = ty.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = cs.onPrimaryContainer,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -570,7 +560,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
 
                             LinearProgressIndicator(
                                 progress = { animatedProgress },
-                                modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape),
+                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
                                 strokeCap = StrokeCap.Round
                             )
 
@@ -581,29 +571,29 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                     contentColor = cs.onErrorContainer
                                 ),
                                 shape = CircleShape,
-                                modifier = Modifier.fillMaxWidth().height(46.dp)
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
                             ) {
                                 Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("لغو عملیات", fontWeight = FontWeight.SemiBold)
+                                Text("لغو عملیات", style = ty.labelLarge)
                             }
                         }
                     }
                 }
             }
 
-            // Error Card
+            // Error Surface
             if (state.error != null) {
                 item {
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = cs.errorContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ErrorOutline,
@@ -612,15 +602,15 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                             )
                             Text(
                                 text = state.error!!,
-                                color = cs.onErrorContainer,
-                                fontSize = 13.sp
+                                style = ty.bodyMedium,
+                                color = cs.onErrorContainer
                             )
                         }
                     }
                 }
             }
 
-            // Collapsible Expressive Live Debug Log
+            // Collapsible Live Debug Log (with full 48dp touch targets)
             if (state.logs.isNotEmpty()) {
                 item {
                     Surface(
@@ -628,10 +618,11 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                         color = cs.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(48.dp)
                                     .clickable { logsExpanded = !logsExpanded },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -644,12 +635,11 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                         imageVector = Icons.Rounded.Terminal,
                                         contentDescription = null,
                                         tint = cs.primary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                     Text(
                                         text = "لاگ فنی زنده (${state.logs.size})",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        style = ty.titleSmall,
                                         color = cs.onSurface
                                     )
                                 }
@@ -658,24 +648,24 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                         onClick = {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                             cm.setPrimaryClip(ClipData.newPlainText("VadanaLog", state.logs.joinToString("\n")))
-                                            Toast.makeText(context, "لاگ کپی شد", Toast.LENGTH_SHORT).show()
-                                        },
-                                        modifier = Modifier.size(34.dp)
+                                            scope.launch { snackbarHostState.showSnackbar("لاگ در کلیپ‌بورد کپی شد") }
+                                        }
                                     ) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "کپی لاگ", modifier = Modifier.size(18.dp))
                                     }
-                                    Spacer(Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = if (logsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = null,
-                                        tint = cs.onSurfaceVariant
-                                    )
+                                    IconButton(onClick = { logsExpanded = !logsExpanded }) {
+                                        Icon(
+                                            imageVector = if (logsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = if (logsExpanded) "بستن لاگ" else "باز کردن لاگ",
+                                            tint = cs.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
 
                             AnimatedVisibility(visible = logsExpanded) {
                                 Column {
-                                    Spacer(Modifier.height(10.dp))
+                                    Spacer(Modifier.height(8.dp))
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
                                         color = cs.surfaceContainerLowest,
@@ -684,14 +674,14 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                             Text(
                                                 text = state.logs.takeLast(30).joinToString("\n"),
-                                                fontSize = 11.sp,
-                                                lineHeight = 16.sp,
+                                                style = ty.bodySmall,
                                                 color = cs.onSurfaceVariant,
                                                 fontFamily = FontFamily.Monospace,
                                                 modifier = Modifier.padding(12.dp)
                                             )
                                         }
                                     }
+                                    Spacer(Modifier.height(8.dp))
                                 }
                             }
                         }
@@ -702,50 +692,50 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
             // Output Files Section
             if (state.outputFiles.isNotEmpty()) {
                 item {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Column {
-                            Text(
-                                text = "فایل‌های ذخیره‌شده (${state.outputFiles.size})",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = cs.onBackground
+                        Text(
+                            text = "فایل‌های ذخیره‌شده (${state.outputFiles.size})",
+                            style = ty.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.onBackground
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = null,
+                                tint = cs.primary,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FolderOpen,
-                                    contentDescription = null,
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Downloads/VadanaExtractor",
-                                    fontSize = 12.sp,
-                                    color = cs.primary
-                                )
-                            }
+                            Text(
+                                text = "Downloads/VadanaExtractor",
+                                style = ty.labelMedium,
+                                color = cs.primary
+                            )
                         }
                     }
                 }
 
                 items(state.outputFiles, key = { it.absolutePath }) { file ->
-                    OutputFileExpressiveRow(
+                    OutputFileRow(
                         file = file,
                         context = context,
-                        onDelete = { vm.deleteOutputFile(file) }
+                        onDelete = {
+                            vm.deleteOutputFile(file)
+                            scope.launch { snackbarHostState.showSnackbar("فایل حذف شد") }
+                        }
                     )
                 }
             }
 
-            item { Spacer(Modifier.navigationBarsPadding().height(12.dp)) }
+            item { Spacer(Modifier.navigationBarsPadding().height(8.dp)) }
         }
     }
 }
@@ -764,6 +754,7 @@ private fun FileNameBottomSheet(
     sanitize: (String, String) -> String
 ) {
     val cs = MaterialTheme.colorScheme
+    val ty = MaterialTheme.typography
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val parsedId = remember(url) {
         runCatching { RecordingParser.parseRecordingUrl(url).recId }.getOrDefault("vadana")
@@ -788,7 +779,7 @@ private fun FileNameBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = cs.surfaceContainerHigh
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -796,9 +787,10 @@ private fun FileNameBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 22.dp)
+                    .imePadding()
+                    .padding(horizontal = 24.dp)
                     .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -819,14 +811,14 @@ private fun FileNameBottomSheet(
                     }
                     Column {
                         Text(
-                            text = "نام فایل خروجی را انتخاب کنید",
-                            fontSize = 18.sp,
+                            text = "نام فایل خروجی",
+                            style = ty.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = cs.onSurface
                         )
                         Text(
-                            text = "اسم درس و شماره جلسه را بنویسید تا مرتب ذخیره شود",
-                            fontSize = 12.sp,
+                            text = "اسم درس و جلسه را بنویسید تا مرتب ذخیره شود",
+                            style = ty.bodySmall,
                             color = cs.onSurfaceVariant
                         )
                     }
@@ -839,7 +831,7 @@ private fun FileNameBottomSheet(
                     label = { Text("نام ویدیو / فایل") },
                     placeholder = { Text("مثلاً: نظریه زبان‌ها - جلسه ۴") },
                     singleLine = true,
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = cs.primary,
                         unfocusedBorderColor = cs.outlineVariant,
@@ -849,13 +841,12 @@ private fun FileNameBottomSheet(
                     trailingIcon = {
                         if (customName.isNotEmpty()) {
                             IconButton(onClick = { onNameChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Close, contentDescription = "پاک کردن نام")
                             }
                         }
                     }
                 )
 
-                // Quick suffix suggestion chips
                 val suggestions = listOf("جلسه ۱", "جلسه ۲", "جلسه ۳", "مرور امتحان", "حل تمرین")
                 Row(
                     modifier = Modifier
@@ -870,44 +861,36 @@ private fun FileNameBottomSheet(
                                 onNameChange(next)
                             },
                             shape = CircleShape,
-                            icon = {
-                                Icon(
-                                    Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            },
-                            label = { Text(tag, fontSize = 12.sp) }
+                            label = { Text(tag, style = ty.labelMedium) }
                         )
                     }
                 }
 
-                // Live Filename Preview Pill
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = cs.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.FolderOpen,
                             contentDescription = null,
                             tint = cs.primary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "نام نهایی در Downloads/VadanaExtractor:",
-                                fontSize = 11.sp,
+                                text = "مسیر نهایی در Downloads/VadanaExtractor:",
+                                style = ty.labelSmall,
                                 color = cs.onSurfaceVariant
                             )
                             Text(
                                 text = previewFileName,
-                                fontSize = 13.sp,
+                                style = ty.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = cs.primary,
                                 maxLines = 1,
@@ -917,27 +900,25 @@ private fun FileNameBottomSheet(
                     }
                 }
 
-                Spacer(Modifier.height(2.dp))
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TextButton(
                         onClick = onUseDefault,
                         shape = CircleShape,
-                        modifier = Modifier.height(50.dp)
+                        modifier = Modifier.height(48.dp)
                     ) {
-                        Text("نام پیش‌فرض", fontWeight = FontWeight.Medium)
+                        Text("نام پیش‌فرض", style = ty.labelLarge)
                     }
                     Button(
                         onClick = { onConfirm(customName) },
                         shape = CircleShape,
-                        modifier = Modifier.weight(1f).height(50.dp)
+                        modifier = Modifier.weight(1f).height(48.dp)
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("شروع استخراج", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("شروع استخراج", style = ty.labelLarge)
                     }
                 }
             }
@@ -946,7 +927,7 @@ private fun FileNameBottomSheet(
 }
 
 @Composable
-private fun ModeExpressiveCard(
+private fun ModeTonalCard(
     mode: OutputMode,
     icon: ImageVector,
     selected: Boolean,
@@ -955,6 +936,7 @@ private fun ModeExpressiveCard(
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
+    val ty = MaterialTheme.typography
     val container by animateColorAsState(
         if (selected) cs.primaryContainer else cs.surfaceContainer,
         label = "modeBg"
@@ -963,41 +945,34 @@ private fun ModeExpressiveCard(
         if (selected) cs.onPrimaryContainer else cs.onSurface,
         label = "modeFg"
     )
-    val borderColor by animateColorAsState(
-        if (selected) cs.primary else Color.Transparent,
-        label = "modeBorder"
-    )
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         color = container,
-        border = BorderStroke(if (selected) 1.5.dp else 0.dp, borderColor),
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(enabled = enabled, onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) cs.primary else cs.onSurfaceVariant,
+                tint = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
                 modifier = Modifier.size(24.dp)
             )
             Text(
                 text = mode.title,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
+                style = ty.titleSmall,
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = mode.subtitle,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
+                style = ty.bodySmall,
                 color = if (selected) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1007,12 +982,13 @@ private fun ModeExpressiveCard(
 }
 
 @Composable
-private fun OutputFileExpressiveRow(
+private fun OutputFileRow(
     file: File,
     context: Context,
     onDelete: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val ty = MaterialTheme.typography
     val sizeMb = String.format(Locale.US, "%.1f MB", file.length() / (1024.0 * 1024.0))
     val icon = when (file.extension.lowercase()) {
         "mp4" -> Icons.Rounded.VideoFile
@@ -1020,22 +996,21 @@ private fun OutputFileExpressiveRow(
         else -> Icons.Rounded.Description
     }
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         color = cs.surfaceContainerLow,
-        tonalElevation = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable { openFile(context, file) }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = cs.secondaryContainer,
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(44.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(icon, contentDescription = null, tint = cs.onSecondaryContainer, modifier = Modifier.size(22.dp))
@@ -1047,29 +1022,23 @@ private fun OutputFileExpressiveRow(
                     text = file.name,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
+                    style = ty.titleSmall,
                     color = cs.onSurface
                 )
                 Text(
                     text = sizeMb,
-                    fontSize = 12.sp,
+                    style = ty.bodySmall,
                     color = cs.onSurfaceVariant
                 )
             }
-            FilledTonalIconButton(
-                onClick = { shareFile(context, file) },
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(Icons.Rounded.Share, contentDescription = "Share", modifier = Modifier.size(18.dp))
+            FilledTonalIconButton(onClick = { shareFile(context, file) }) {
+                Icon(Icons.Rounded.Share, contentDescription = "اشتراک‌گذاری فایل", modifier = Modifier.size(20.dp))
             }
-            Spacer(Modifier.width(4.dp))
             IconButton(
                 onClick = onDelete,
-                colors = IconButtonDefaults.iconButtonColors(contentColor = cs.onSurfaceVariant),
-                modifier = Modifier.size(36.dp)
+                colors = IconButtonDefaults.iconButtonColors(contentColor = cs.onSurfaceVariant)
             ) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف فایل", modifier = Modifier.size(20.dp))
             }
         }
     }

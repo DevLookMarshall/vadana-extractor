@@ -75,7 +75,8 @@ object VideoEngine {
         val h: Int,
         val scaleX: Float,
         val scaleY: Float,
-        val shapes: MutableMap<String, Shape> = mutableMapOf()
+        val shapes: MutableMap<String, Shape> = mutableMapOf(),
+        var dirty: Boolean = false
     )
 
     private fun buildFrames(
@@ -129,8 +130,8 @@ object VideoEngine {
             return states.getOrPut(pk) { createFreshState(pk) }
         }
 
-        fun repaint(pk: PageKey) {
-            val old = states[pk] ?: return
+        fun repaint(pk: PageKey): PageCanvasState {
+            val old = states[pk] ?: return ensure(pk)
             val savedShapes = old.shapes
             old.bitmap.recycle()
             val fresh = createFreshState(pk)
@@ -138,14 +139,37 @@ object VideoEngine {
             for (s in fresh.shapes.values.sortedBy { it.depth }) {
                 WhiteboardEngine.drawShape(fresh.canvas, s, fresh.scaleX, fresh.scaleY, fresh.w, fresh.h)
             }
+            fresh.dirty = false
             states[pk] = fresh
+            return fresh
+        }
+
+        fun applyEvent(ev: WhiteboardEvent) {
+            val st = ensure(ev.pageKey)
+            if (ev.shape == null) {
+                if (st.shapes.remove(ev.sid) != null) {
+                    st.dirty = true
+                }
+            } else {
+                val existed = st.shapes.containsKey(ev.sid)
+                st.shapes[ev.sid] = ev.shape
+                if (existed) {
+                    // Existing shape moved/resized/updated -> mark dirty so old position is erased before emit
+                    st.dirty = true
+                } else if (!st.dirty) {
+                    WhiteboardEngine.drawShape(st.canvas, ev.shape, st.scaleX, st.scaleY, st.w, st.h)
+                }
+            }
         }
 
         val frames = mutableListOf<Pair<Double, File>>()
         var idx = 0
 
         fun emit(tMs: Long, pk: PageKey) {
-            val st = ensure(pk)
+            var st = ensure(pk)
+            if (st.dirty) {
+                st = repaint(pk)
+            }
             val path = File(framesDir, String.format(Locale.US, "f%06d.jpg", idx++))
             val fitted = fitOn16x9(st.bitmap, outW, outH)
             saveFrame(fitted, path)
@@ -176,14 +200,7 @@ object VideoEngine {
                         }
                     } else {
                         val ev = payload as WhiteboardEvent
-                        val st = ensure(ev.pageKey)
-                        if (ev.shape == null) {
-                            st.shapes.remove(ev.sid)
-                            repaint(ev.pageKey)
-                        } else {
-                            st.shapes[ev.sid] = ev.shape
-                            WhiteboardEngine.drawShape(st.canvas, ev.shape, st.scaleX, st.scaleY, st.w, st.h)
-                        }
+                        applyEvent(ev)
                         if (ev.pageKey == displayed && t - lastEmit >= intervalMs) {
                             emit(t, ev.pageKey)
                             lastEmit = t
@@ -198,14 +215,7 @@ object VideoEngine {
                 var current: PageKey? = null
                 val total = max(1, wb.events.size)
                 wb.events.forEachIndexed { i, ev ->
-                    val st = ensure(ev.pageKey)
-                    if (ev.shape == null) {
-                        st.shapes.remove(ev.sid)
-                        repaint(ev.pageKey)
-                    } else {
-                        st.shapes[ev.sid] = ev.shape
-                        WhiteboardEngine.drawShape(st.canvas, ev.shape, st.scaleX, st.scaleY, st.w, st.h)
-                    }
+                    applyEvent(ev)
                     current = ev.pageKey
                     if (ev.t - lastEmit >= intervalMs) {
                         emit(ev.t, ev.pageKey)
