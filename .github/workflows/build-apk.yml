@@ -34,9 +34,15 @@ jobs:
           name: VadanaExtractor-v1.0.0
           path: app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Attach APK to v1.0.0 Release
+      - name: Publish APK to v1.0.0 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk VadanaExtractor-v1.0.0.apk
-          gh release upload v1.0.0 VadanaExtractor-v1.0.0.apk --clobber
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 VadanaExtractor-v1.0.0.apk --clobber
+          else
+            gh release create v1.0.0 VadanaExtractor-v1.0.0.apk \
+              --title "Vadana Extractor v1.0.0" \
+              --notes "Native Android app (Kotlin + Jetpack Compose + FFmpegKit) for extracting synced MP4 video, whiteboard PDF, shared slides, and audio from IAU Vadana / Adobe Connect recordings."
+          fi
