@@ -1,0 +1,104 @@
+package ir.vadana.extractor.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+
+class ExtractionService : Service() {
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> {
+                val text = intent.getStringExtra(EXTRA_TEXT) ?: "در حال پردازش کلاس..."
+                val pct = intent.getIntExtra(EXTRA_PROGRESS, 0)
+                startForeground(NOTIF_ID, buildNotification(text, pct))
+            }
+            ACTION_UPDATE -> {
+                val text = intent.getStringExtra(EXTRA_TEXT) ?: "در حال پردازش..."
+                val pct = intent.getIntExtra(EXTRA_PROGRESS, 0)
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(NOTIF_ID, buildNotification(text, pct))
+            }
+            ACTION_STOP -> {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun buildNotification(text: String, progress: Int): Notification {
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Vadana Extractor")
+            .setContentText(text)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setProgress(100, progress.coerceIn(0, 100), progress <= 0)
+            .build()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(
+                CHANNEL_ID,
+                "پردازش ویدیو و فایل‌های وادانا",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(ch)
+        }
+    }
+
+    companion object {
+        const val CHANNEL_ID = "vadana_extraction"
+        const val NOTIF_ID = 1001
+        const val ACTION_START = "START"
+        const val ACTION_UPDATE = "UPDATE"
+        const val ACTION_STOP = "STOP"
+        const val EXTRA_TEXT = "text"
+        const val EXTRA_PROGRESS = "progress"
+
+        fun start(context: Context, text: String) {
+            val i = Intent(context, ExtractionService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_TEXT, text)
+                putExtra(EXTRA_PROGRESS, 0)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(i)
+            } else {
+                context.startService(i)
+            }
+        }
+
+        fun update(context: Context, text: String, progress: Int) {
+            val i = Intent(context, ExtractionService::class.java).apply {
+                action = ACTION_UPDATE
+                putExtra(EXTRA_TEXT, text)
+                putExtra(EXTRA_PROGRESS, progress)
+            }
+            context.startService(i)
+        }
+
+        fun stop(context: Context) {
+            val i = Intent(context, ExtractionService::class.java).apply {
+                action = ACTION_STOP
+            }
+            context.startService(i)
+        }
+    }
+}
