@@ -17,9 +17,11 @@
 
 ---
 
+<div dir="rtl">
+
 ## معرفی
 
-`vadana-extractor-android` یک پورت نیتیو اندروید (بازنویسی‌شده از صفر با Kotlin، Jetpack Compose و FFmpegKit) با الهام از پروژه‌ی متن‌باز [phoseinq/vadana-extractor](https://github.com/phoseinq/vadana-extractor) است. تمام مراحل دانلود پکیج آفلاین کلاس، رندر وایت‌بورد و جزوه، میکس صدا و ساخت ویدیوی نهایی مستقیماً روی گوشی انجام می‌شود و به هیچ سرور واسط یا ربات تلگرامی نیاز ندارد.
+اپلیکیشن **`vadana-extractor-android`** یک پورت نیتیو اندروید (بازنویسی‌شده از صفر با Kotlin، Jetpack Compose و FFmpegKit) با الهام از پروژه‌ی متن‌باز [phoseinq/vadana-extractor](https://github.com/phoseinq/vadana-extractor) است. تمام مراحل دانلود پکیج آفلاین کلاس، رندر وایت‌بورد و جزوه، میکس صدا و ساخت ویدیوی نهایی مستقیماً روی گوشی انجام می‌شود و به هیچ سرور واسط یا ربات تلگرامی نیاز ندارد.
 
 ## امکانات کلیدی
 
@@ -109,3 +111,5 @@ gradle assembleDebug --no-daemon
 - برای گزارش باگ (لطفاً خروجی دکمه‌ی «کپی لاگ» را ضمیمه کنید) یا ارسال Pull Request، از بخش [Issues](https://github.com/DevLookMarshall/vadana-extractor-android/issues) استفاده کنید.
 - با قدردانی از پروژه‌ی [phoseinq/vadana-extractor](https://github.com/phoseinq/vadana-extractor) برای ایده‌ی اصلی و ساختار استخراج پکیج‌های Adobe Connect.
 - منتشرشده تحت لایسنس [MIT](LICENSE).
+
+</div>
