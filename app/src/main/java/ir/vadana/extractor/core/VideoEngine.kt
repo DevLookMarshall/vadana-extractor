@@ -232,10 +232,16 @@ object VideoEngine {
             wb.durationMs / 1000.0
         )
 
-        onProgress?.invoke("میکس صدای اصلی کلاس...", 30)
-        val audioFile = TimelineAndAudio.buildMasterAudio(zf, streams, workDir, File(workDir, "master.m4a"))
+        onProgress?.invoke("میکس صدای اصلی کلاس...", 28)
+        val audioFile = TimelineAndAudio.buildMasterAudio(
+            zf = zf,
+            streams = streams,
+            workDir = workDir,
+            outFile = File(workDir, "master.m4a"),
+            onProgress = onProgress
+        )
 
-        onProgress?.invoke("رندر فریم‌های وایت‌بورد...", 38)
+        onProgress?.invoke("رندر فریم‌های وایت‌بورد...", 39)
         var wbFrames = emptyList<Pair<Double, File>>()
         if (wb.pages.isNotEmpty()) {
             if (pdfNav.isNotEmpty() && pdfPaths.isNotEmpty()) {
