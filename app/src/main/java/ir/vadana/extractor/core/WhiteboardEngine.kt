@@ -18,12 +18,26 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-data class PageKey(val fidx: Int, val page: Int) : Comparable<PageKey> {
+data class PageKey(
+    val fidx: Int,
+    val boardId: String,
+    val page: Int,
+    val isPdfOverlay: Boolean = false
+) : Comparable<PageKey> {
     override fun compareTo(other: PageKey): Int {
-        val c = fidx.compareTo(other.fidx)
-        return if (c != 0) c else page.compareTo(other.page)
+        var c = fidx.compareTo(other.fidx)
+        if (c != 0) return c
+        c = boardId.compareTo(other.boardId)
+        if (c != 0) return c
+        return page.compareTo(other.page)
     }
 }
+
+data class PageBackground(
+    val bitmap: Bitmap,
+    val nativeW: Float,
+    val nativeH: Float
+)
 
 data class Shape(
     val kind: String,
@@ -60,20 +74,20 @@ data class PointerEvent(
 class Whiteboard(
     val finalPages: Map<PageKey, Map<String, Shape>>,
     val events: List<WhiteboardEvent>,
-    var nav: List<NavEvent> = emptyList()
+    var nav: List<NavEvent> = emptyList(),
+    val hasExplicitContentSwitching: Boolean = false
 ) {
     val pages: List<PageKey>
         get() = finalPages.entries.filter { it.value.isNotEmpty() }.map { it.key }.sorted()
 
     val durationMs: Long
-        get() = events.maxOfOrNull { it.t } ?: 0L
+        get() = max(events.maxOfOrNull { it.t } ?: 0L, nav.maxOfOrNull { it.t } ?: 0L)
 }
 
 object WhiteboardEngine {
     const val NATIVE_W = 800
     const val NATIVE_H = 600
 
-    private val MSG_RE = Regex("""<Message time="(\d+)"[^>]*>(.*?)</Message>""", RegexOption.DOT_MATCHES_ALL)
     private val CHANGE_RE = Regex(
         """<code><!\[CDATA\[([a-z]+)\]\]></code>\s*<name><!\[CDATA\[(\d+)\]\]></name>\s*<newValue>(.*?)</newValue>""",
         RegexOption.DOT_MATCHES_ALL
@@ -81,6 +95,10 @@ object WhiteboardEngine {
     private val PAGE_RE = Regex("""<String><!\[CDATA\[set_WB_So_(\d+)\]\]>""")
     private val PT_RE = Regex("""<x><!\[CDATA\[([^\]]*)\]\]></x>\s*<y><!\[CDATA\[([^\]]*)\]\]></y>""")
     private val CURPAGE_RE = Regex("""<name><!\[CDATA\[currentPage\]\]></name>\s*<newValue><!\[CDATA\[(\d+)\]\]></newValue>""")
+    private val CTID_RE = Regex("""<name><!\[CDATA\[ctID\]\]></name>\s*<newValue><!\[CDATA\[([^\]]*)\]\]></newValue>""")
+    private val SO_EV_RE = Regex("""<soEventName><!\[CDATA\[([^\]]+)\]\]></soEventName>""")
+    private val SO_NAME_RE = Regex("""<soName><!\[CDATA\[([^\]]+)\]\]></soName>""")
+    private val WB_REG_PAGE_RE = Regex("""set_WB_So_(\d+)""")
     private val TPGNUM_RE = Regex("""tPgNum-(\d+)""")
     private val PTR_CHANGE_RE = Regex("""<name><!\[CDATA\[([^\]]+)\]\]></name>\s*<newValue><!\[CDATA\[([^\]]*)\]\]></newValue>""")
     private val FTCONTENT_RE = Regex("""ftcontent\d+\.xml""")
@@ -176,21 +194,106 @@ object WhiteboardEngine {
         val mergedFinal = mutableMapOf<PageKey, MutableMap<String, Shape>>()
         val mergedEvents = mutableListOf<WhiteboardEvent>()
         val mergedNav = mutableListOf<NavEvent>()
+        var hasContentSwitching = false
 
         fts.forEachIndexed { fidx, name ->
             val xml = zf.readTextOrNull(name) ?: return@forEachIndexed
-            if ("set_WB_So" !in xml) return@forEachIndexed
+            if ("set_WB_So" !in xml && "setPdfContentSo" !in xml) return@forEachIndexed
+
+            // Pass 1: discover which ctIDs are PDF documents (have setPdfContentSo)
+            val pdfCtIds = mutableSetOf<String>()
+            val allPositiveCtIds = mutableSetOf<String>()
+            var scanCt = ""
+            forEachMessage(xml) { _, body ->
+                if ("setContentSo" in body && "ctID" in body) {
+                    val ct = CTID_RE.find(body)?.groupValues?.get(1).orEmpty()
+                    scanCt = ct
+                    val ctNum = ct.toIntOrNull()
+                    if (ctNum != null && ctNum > 0) allPositiveCtIds.add(ct)
+                }
+                if ("setPdfContentSo" in body && scanCt.isNotEmpty()) {
+                    val ctNum = scanCt.toIntOrNull()
+                    if (ctNum != null && ctNum > 0) pdfCtIds.add(scanCt)
+                }
+            }
+            val useContentIds = allPositiveCtIds.isNotEmpty()
+            if (useContentIds) hasContentSwitching = true
+
+            // Pass 2: parse all navigation and drawing events separated by (ctID / boardId)
+            var activeCt = ""
+            var activeBoard = "default"
+            var activeIsPdf = false
+            val lastPageForBoard = mutableMapOf<String, Int>()
+
+            fun currentKey(page: Int): PageKey {
+                return if (useContentIds && activeCt.isNotEmpty()) {
+                    val bId = if (activeIsPdf) "pdf:$activeCt" else "wb:$activeCt"
+                    PageKey(fidx, bId, page, isPdfOverlay = activeIsPdf)
+                } else {
+                    PageKey(fidx, activeBoard, page, isPdfOverlay = activeIsPdf)
+                }
+            }
+
             forEachMessage(xml) { t, body ->
-                if ("currentPage" in body) {
-                    CURPAGE_RE.find(body)?.let { cp ->
-                        cp.groupValues[1].toIntOrNull()?.let { p ->
-                            mergedNav.add(NavEvent(t, PageKey(fidx, p)))
+                // 1. Share pod switched content item (PDF <-> Standalone Whiteboard)
+                if ("setContentSo" in body && "ctID" in body) {
+                    val ct = CTID_RE.find(body)?.groupValues?.get(1).orEmpty()
+                    val ctNum = ct.toIntOrNull()
+                    if (ctNum != null && ctNum > 0) {
+                        activeCt = ct
+                        activeIsPdf = ct in pdfCtIds
+                        val bId = if (activeIsPdf) "pdf:$ct" else "wb:$ct"
+                        activeBoard = bId
+                        val pg = lastPageForBoard[bId] ?: 0
+                        mergedNav.add(NavEvent(t, PageKey(fidx, bId, pg, isPdfOverlay = activeIsPdf)))
+                    }
+                    return@forEachMessage
+                }
+
+                // 2. __registerSo__ rebinds setWBSo or set_WB_So_<page> to the active board/page
+                if ("__registerSo__" in body) {
+                    val ev = SO_EV_RE.find(body)?.groupValues?.get(1).orEmpty()
+                    val nm = SO_NAME_RE.find(body)?.groupValues?.get(1).orEmpty()
+                    if (ev == "setWBSo" && nm.isNotEmpty() && !useContentIds) {
+                        activeBoard = nm
+                    } else if (ev.startsWith("set_WB_So_")) {
+                        val pg = WB_REG_PAGE_RE.find(ev)?.groupValues?.get(1)?.toIntOrNull()
+                        if (pg != null) {
+                            val pk = currentKey(pg)
+                            lastPageForBoard[pk.boardId] = pg
+                            mergedNav.add(NavEvent(t, pk))
                         }
                     }
+                    return@forEachMessage
                 }
+
+                // 3. PDF viewport page change (tPgNum)
+                if ("setPdfContentSo" in body && "tPgNum-" in body) {
+                    val pg = TPGNUM_RE.find(body)?.groupValues?.get(1)?.toIntOrNull()
+                    if (pg != null) {
+                        if (!useContentIds) activeIsPdf = true
+                        val pk = currentKey(pg)
+                        lastPageForBoard[pk.boardId] = pg
+                        mergedNav.add(NavEvent(t, pk))
+                    }
+                    return@forEachMessage
+                }
+
+                // 4. Whiteboard currentPage change
+                if ("setWBSo" in body && "currentPage" in body) {
+                    val pg = CURPAGE_RE.find(body)?.groupValues?.get(1)?.toIntOrNull()
+                    if (pg != null) {
+                        val pk = currentKey(pg)
+                        lastPageForBoard[pk.boardId] = pg
+                        mergedNav.add(NavEvent(t, pk))
+                    }
+                }
+
+                // 5. Drawing / deleting shapes on set_WB_So_<page>
                 if ("set_WB_So_" !in body) return@forEachMessage
                 val pg = PAGE_RE.find(body)?.groupValues?.get(1)?.toIntOrNull() ?: return@forEachMessage
-                val pk = PageKey(fidx, pg)
+                val pk = currentKey(pg)
+                lastPageForBoard[pk.boardId] = pg
                 val pageMap = mergedFinal.getOrPut(pk) { mutableMapOf() }
                 for (cm in CHANGE_RE.findAll(body)) {
                     val code = cm.groupValues[1]
@@ -214,7 +317,8 @@ object WhiteboardEngine {
         return Whiteboard(
             finalPages = mergedFinal.filterValues { it.isNotEmpty() },
             events = mergedEvents,
-            nav = mergedNav
+            nav = mergedNav,
+            hasExplicitContentSwitching = hasContentSwitching
         )
     }
 
@@ -287,19 +391,20 @@ object WhiteboardEngine {
         return out
     }
 
-    fun drawShape(canvas: Canvas, s: Shape, scale: Float, w: Int, h: Int) {
+    fun drawShape(canvas: Canvas, s: Shape, scaleX: Float, scaleY: Float, w: Int, h: Int) {
+        val avgScale = (scaleX + scaleY) * 0.5f
         if (s.kind == "pencil" && s.pts.isNotEmpty()) {
             val pts = ArrayList<Pair<Float, Float>>(s.pts.size)
             for ((nx, ny) in s.pts) {
                 if (!nx.isFinite() || !ny.isFinite()) continue
-                val cx = (nx * scale).coerceIn(0f, w.toFloat())
-                val cy = (ny * scale).coerceIn(0f, h.toFloat())
+                val cx = (nx * scaleX).coerceIn(0f, w.toFloat())
+                val cy = (ny * scaleY).coerceIn(0f, h.toFloat())
                 if (pts.isEmpty() || pts.last().first != cx || pts.last().second != cy) {
                     pts.add(cx to cy)
                 }
             }
             if (pts.isEmpty()) return
-            val strokeW = max(2f, s.width * scale)
+            val strokeW = max(2f, s.width * avgScale)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = s.color
                 strokeWidth = strokeW
@@ -321,15 +426,15 @@ object WhiteboardEngine {
             }
         } else if (s.kind == "text") {
             if (!s.x.isFinite() || !s.y.isFinite()) return
-            val x0 = (s.x * scale).coerceIn(0f, w.toFloat())
-            var y = (s.y * scale).coerceIn(0f, h.toFloat())
-            val textSizePx = max(8f, s.size * scale * 1.05f)
+            val x0 = (s.x * scaleX).coerceIn(0f, w.toFloat())
+            var y = (s.y * scaleY).coerceIn(0f, h.toFloat())
+            val textSizePx = max(8f, s.size * avgScale * 1.05f)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = s.color
                 textSize = textSizePx
                 typeface = Typeface.MONOSPACE
             }
-            val lh = s.size * scale * 1.3f
+            val lh = s.size * scaleY * 1.3f
             for (ln in s.lines) {
                 canvas.drawText(ln, x0, y + textSizePx, paint)
                 y += lh
@@ -337,19 +442,21 @@ object WhiteboardEngine {
         }
     }
 
-    fun renderPdfPage(pdfFile: File, pageIndex: Int, targetW: Int, targetH: Int): Bitmap? {
+    fun renderPdfPageWithMetrics(pdfFile: File, pageIndex: Int, targetW: Int, targetH: Int): PageBackground? {
         return try {
             ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
                     if (pageIndex < 0 || pageIndex >= renderer.pageCount) return null
                     renderer.openPage(pageIndex).use { page ->
-                        val scale = min(targetW.toFloat() / page.width, targetH.toFloat() / page.height)
-                        val bw = max(1, (page.width * scale).roundToInt())
-                        val bh = max(1, (page.height * scale).roundToInt())
+                        val nativeW = page.width.toFloat().coerceAtLeast(1f)
+                        val nativeH = page.height.toFloat().coerceAtLeast(1f)
+                        val scale = min(targetW.toFloat() / nativeW, targetH.toFloat() / nativeH)
+                        val bw = max(1, (nativeW * scale).roundToInt())
+                        val bh = max(1, (nativeH * scale).roundToInt())
                         val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
                         bmp.eraseColor(Color.WHITE)
                         page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        bmp
+                        PageBackground(bitmap = bmp, nativeW = nativeW, nativeH = nativeH)
                     }
                 }
             }
@@ -368,33 +475,44 @@ object WhiteboardEngine {
         }
     }
 
-    fun pdfBackgrounds(pdfPaths: List<File>, pageKeys: List<PageKey>, targetW: Int = 1600, targetH: Int = 1200): Map<PageKey, Bitmap> {
+    fun pdfBackgrounds(
+        pdfPaths: List<File>,
+        pageKeys: List<PageKey>,
+        hasExplicitSwitching: Boolean,
+        targetW: Int = 1600,
+        targetH: Int = 1200
+    ): Map<PageKey, PageBackground> {
         if (pdfPaths.isEmpty() || pageKeys.isEmpty()) return emptyMap()
-        val nums = pageKeys.map { it.page }
+        // When explicit content switching is present (ctID), ONLY attach PDF backgrounds
+        // to PDF-overlay boards — standalone whiteboards stay pure white!
+        val eligibleKeys = if (hasExplicitSwitching) {
+            pageKeys.filter { it.isPdfOverlay }
+        } else {
+            pageKeys
+        }
+        if (eligibleKeys.isEmpty()) return emptyMap()
+
         for (p in pdfPaths) {
             val n = pdfPageCount(p)
             if (n <= 0) continue
-            val map = mutableMapOf<PageKey, Bitmap>()
-            // 1. Direct 0-based match (map every page that fits inside PDF page count)
-            val zeroMatches = pageKeys.filter { it.page in 0 until n }
+            val map = mutableMapOf<PageKey, PageBackground>()
+            val zeroMatches = eligibleKeys.filter { it.page in 0 until n }
             if (zeroMatches.isNotEmpty()) {
                 for (k in zeroMatches) {
-                    renderPdfPage(p, k.page, targetW, targetH)?.let { map[k] = it }
+                    renderPdfPageWithMetrics(p, k.page, targetW, targetH)?.let { map[k] = it }
                 }
                 if (map.isNotEmpty()) return map
             }
-            // 2. Fallback 1-based match (e.g. whiteboard pages 1..n)
-            val oneMatches = pageKeys.filter { (it.page - 1) in 0 until n }
+            val oneMatches = eligibleKeys.filter { (it.page - 1) in 0 until n }
             if (oneMatches.isNotEmpty()) {
                 for (k in oneMatches) {
-                    renderPdfPage(p, k.page - 1, targetW, targetH)?.let { map[k] = it }
+                    renderPdfPageWithMetrics(p, k.page - 1, targetW, targetH)?.let { map[k] = it }
                 }
                 if (map.isNotEmpty()) return map
             }
-            // 3. Fallback 1:1 by order when page counts match
-            if (n == pageKeys.size) {
-                pageKeys.forEachIndexed { i, k ->
-                    renderPdfPage(p, i, targetW, targetH)?.let { map[k] = it }
+            if (n == eligibleKeys.size) {
+                eligibleKeys.forEachIndexed { i, k ->
+                    renderPdfPageWithMetrics(p, i, targetW, targetH)?.let { map[k] = it }
                 }
                 if (map.isNotEmpty()) return map
             }
@@ -406,18 +524,31 @@ object WhiteboardEngine {
         shapes: Collection<Shape>,
         scale: Float = 2f,
         label: String? = null,
-        bg: Bitmap? = null
+        bg: PageBackground? = null
     ): Bitmap {
-        val w = (NATIVE_W * scale).roundToInt()
-        val h = (NATIVE_H * scale).roundToInt()
+        val w: Int
+        val h: Int
+        val scaleX: Float
+        val scaleY: Float
+        if (bg != null) {
+            w = bg.bitmap.width
+            h = bg.bitmap.height
+            scaleX = w.toFloat() / bg.nativeW
+            scaleY = h.toFloat() / bg.nativeH
+        } else {
+            w = (NATIVE_W * scale).roundToInt()
+            h = (NATIVE_H * scale).roundToInt()
+            scaleX = scale
+            scaleY = scale
+        }
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.WHITE)
         if (bg != null) {
-            canvas.drawBitmap(bg, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+            canvas.drawBitmap(bg.bitmap, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
         }
         for (s in shapes.sortedBy { it.depth }) {
-            drawShape(canvas, s, scale, w, h)
+            drawShape(canvas, s, scaleX, scaleY, w, h)
         }
         if (label != null) {
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -431,14 +562,18 @@ object WhiteboardEngine {
 
     fun makePdf(zf: ZipFile, outPdf: File, pdfPaths: List<File> = emptyList(), scale: Float = 2f): File? {
         val wb = loadFromPackage(zf)
-        if (wb.pages.isEmpty()) return null
-        val bgs = pdfBackgrounds(pdfPaths, wb.pages)
+        val allPages = (wb.pages + wb.nav.map { it.pageKey }).distinct().sorted()
+        if (allPages.isEmpty()) return null
+        val bgs = pdfBackgrounds(pdfPaths, allPages, wb.hasExplicitContentSwitching)
         val doc = PdfDocument()
         try {
-            wb.pages.forEachIndexed { idx, pk ->
+            var pageNo = 1
+            for (pk in allPages) {
                 val shapes = wb.finalPages[pk]?.values ?: emptyList()
-                val bmp = renderPage(shapes, scale = scale, label = "page ${idx + 1}", bg = bgs[pk])
-                val pageInfo = PdfDocument.PageInfo.Builder(bmp.width, bmp.height, idx + 1).create()
+                val bg = bgs[pk]
+                if (shapes.isEmpty() && bg == null) continue
+                val bmp = renderPage(shapes, scale = scale, label = "page $pageNo", bg = bg)
+                val pageInfo = PdfDocument.PageInfo.Builder(bmp.width, bmp.height, pageNo++).create()
                 val page = doc.startPage(pageInfo)
                 page.canvas.drawBitmap(bmp, 0f, 0f, null)
                 doc.finishPage(page)
@@ -448,7 +583,7 @@ object WhiteboardEngine {
             FileOutputStream(outPdf).use { doc.writeTo(it) }
         } finally {
             doc.close()
-            bgs.values.forEach { it.recycle() }
+            bgs.values.forEach { it.bitmap.recycle() }
         }
         return outPdf
     }

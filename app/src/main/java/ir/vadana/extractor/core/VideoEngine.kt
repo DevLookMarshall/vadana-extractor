@@ -6,13 +6,13 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFmpegKitConfig
 import com.arthenica.ffmpegkit.ReturnCode
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.zip.ZipFile
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 enum class VideoQuality(val label: String, val width: Int, val height: Int) {
@@ -22,9 +22,7 @@ enum class VideoQuality(val label: String, val width: Int, val height: Int) {
 }
 
 object VideoEngine {
-    private const val DENOISE_AF = "highpass=f=85,afftdn=nr=12:nf=-25,dynaudnorm=f=200:g=6"
-
-    private fun savePng(bmp: Bitmap, dest: File) {
+    private fun saveFrame(bmp: Bitmap, dest: File) {
         dest.parentFile?.mkdirs()
         FileOutputStream(dest).use { out ->
             bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
@@ -52,73 +50,105 @@ object VideoEngine {
         return out
     }
 
-    private fun cleanNav(nav: List<NavEvent>, minShowMs: Long = 500L): List<NavEvent> {
-        val sorted = nav.distinct().sortedBy { it.t }
+    private fun cleanNav(nav: List<NavEvent>, minShowMs: Long = 350L): List<NavEvent> {
+        val sorted = nav.sortedBy { it.t }
         if (sorted.isEmpty()) return emptyList()
-        val out = mutableListOf<NavEvent>()
-        for (i in sorted.indices) {
-            val nxt = if (i + 1 < sorted.size) sorted[i + 1].t else Long.MAX_VALUE
-            if (nxt - sorted[i].t >= minShowMs) out.add(sorted[i])
+        // Collapse consecutive identical pages first
+        val collapsed = mutableListOf<NavEvent>()
+        for (ev in sorted) {
+            if (collapsed.isEmpty() || collapsed.last().pageKey != ev.pageKey) {
+                collapsed.add(ev)
+            }
         }
-        return out.ifEmpty { listOf(sorted.last()) }
+        val out = mutableListOf<NavEvent>()
+        for (i in collapsed.indices) {
+            val nxt = if (i + 1 < collapsed.size) collapsed[i + 1].t else Long.MAX_VALUE
+            if (nxt - collapsed[i].t >= minShowMs) out.add(collapsed[i])
+        }
+        return out.ifEmpty { listOf(collapsed.last()) }
     }
+
+    private data class PageCanvasState(
+        var bitmap: Bitmap,
+        var canvas: Canvas,
+        val w: Int,
+        val h: Int,
+        val scaleX: Float,
+        val scaleY: Float,
+        val shapes: MutableMap<String, Shape> = mutableMapOf()
+    )
 
     private fun buildFrames(
         wb: Whiteboard,
         framesDir: File,
         outW: Int,
         outH: Int,
-        maxFps: Float = 2f,
-        backgrounds: Map<PageKey, Bitmap> = emptyMap(),
+        maxFps: Float = 1f,
+        backgrounds: Map<PageKey, PageBackground> = emptyMap(),
         onProgress: ((Int, Int) -> Unit)? = null
     ): List<Pair<Double, File>> {
         framesDir.mkdirs()
-        val scale = (outH.toFloat() / WhiteboardEngine.NATIVE_H).coerceAtLeast(1.5f)
-        val w = (WhiteboardEngine.NATIVE_W * scale).roundToInt()
-        val h = (WhiteboardEngine.NATIVE_H * scale).roundToInt()
+        val wbScale = (outH.toFloat() / WhiteboardEngine.NATIVE_H).coerceAtLeast(1.2f)
+        val wbW = (WhiteboardEngine.NATIVE_W * wbScale).roundToInt()
+        val wbH = (WhiteboardEngine.NATIVE_H * wbScale).roundToInt()
         val intervalMs = (1000.0 / maxFps).toLong()
 
-        val pageBitmaps = mutableMapOf<PageKey, Bitmap>()
-        val pageCanvases = mutableMapOf<PageKey, Canvas>()
-        val pageShapes = mutableMapOf<PageKey, MutableMap<String, Shape>>()
+        val states = mutableMapOf<PageKey, PageCanvasState>()
 
-        fun fresh(pk: PageKey): Bitmap {
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            c.drawColor(Color.WHITE)
-            backgrounds[pk]?.let { bg ->
-                c.drawBitmap(bg, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+        fun createFreshState(pk: PageKey): PageCanvasState {
+            val bg = backgrounds[pk]
+            return if (bg != null) {
+                val bmp = Bitmap.createBitmap(bg.bitmap.width, bg.bitmap.height, Bitmap.Config.ARGB_8888)
+                val c = Canvas(bmp)
+                c.drawColor(Color.WHITE)
+                c.drawBitmap(bg.bitmap, null, Rect(0, 0, bmp.width, bmp.height), Paint(Paint.FILTER_BITMAP_FLAG))
+                PageCanvasState(
+                    bitmap = bmp,
+                    canvas = c,
+                    w = bmp.width,
+                    h = bmp.height,
+                    scaleX = bmp.width.toFloat() / bg.nativeW,
+                    scaleY = bmp.height.toFloat() / bg.nativeH
+                )
+            } else {
+                val bmp = Bitmap.createBitmap(wbW, wbH, Bitmap.Config.ARGB_8888)
+                val c = Canvas(bmp)
+                c.drawColor(Color.WHITE)
+                PageCanvasState(
+                    bitmap = bmp,
+                    canvas = c,
+                    w = wbW,
+                    h = wbH,
+                    scaleX = wbScale,
+                    scaleY = wbScale
+                )
             }
-            return bmp
         }
 
-        fun ensure(pk: PageKey) {
-            if (pk !in pageBitmaps) {
-                val bmp = fresh(pk)
-                pageBitmaps[pk] = bmp
-                pageCanvases[pk] = Canvas(bmp)
-                pageShapes[pk] = mutableMapOf()
-            }
+        fun ensure(pk: PageKey): PageCanvasState {
+            return states.getOrPut(pk) { createFreshState(pk) }
         }
 
         fun repaint(pk: PageKey) {
-            pageBitmaps[pk]?.recycle()
-            val bmp = fresh(pk)
-            val c = Canvas(bmp)
-            pageBitmaps[pk] = bmp
-            pageCanvases[pk] = c
-            for (s in pageShapes[pk]!!.values.sortedBy { it.depth }) {
-                WhiteboardEngine.drawShape(c, s, scale, w, h)
+            val old = states[pk] ?: return
+            val savedShapes = old.shapes
+            old.bitmap.recycle()
+            val fresh = createFreshState(pk)
+            fresh.shapes.putAll(savedShapes)
+            for (s in fresh.shapes.values.sortedBy { it.depth }) {
+                WhiteboardEngine.drawShape(fresh.canvas, s, fresh.scaleX, fresh.scaleY, fresh.w, fresh.h)
             }
+            states[pk] = fresh
         }
 
         val frames = mutableListOf<Pair<Double, File>>()
         var idx = 0
 
         fun emit(tMs: Long, pk: PageKey) {
-            val path = File(framesDir, String.format(Locale.US, "f%06d.png", idx++))
-            val fitted = fitOn16x9(pageBitmaps[pk]!!, outW, outH)
-            savePng(fitted, path)
+            val st = ensure(pk)
+            val path = File(framesDir, String.format(Locale.US, "f%06d.jpg", idx++))
+            val fitted = fitOn16x9(st.bitmap, outW, outH)
+            saveFrame(fitted, path)
             fitted.recycle()
             frames.add((tMs / 1000.0) to path)
         }
@@ -146,13 +176,13 @@ object VideoEngine {
                         }
                     } else {
                         val ev = payload as WhiteboardEvent
-                        ensure(ev.pageKey)
+                        val st = ensure(ev.pageKey)
                         if (ev.shape == null) {
-                            pageShapes[ev.pageKey]!!.remove(ev.sid)
+                            st.shapes.remove(ev.sid)
                             repaint(ev.pageKey)
                         } else {
-                            pageShapes[ev.pageKey]!![ev.sid] = ev.shape
-                            WhiteboardEngine.drawShape(pageCanvases[ev.pageKey]!!, ev.shape, scale, w, h)
+                            st.shapes[ev.sid] = ev.shape
+                            WhiteboardEngine.drawShape(st.canvas, ev.shape, st.scaleX, st.scaleY, st.w, st.h)
                         }
                         if (ev.pageKey == displayed && t - lastEmit >= intervalMs) {
                             emit(t, ev.pageKey)
@@ -168,13 +198,13 @@ object VideoEngine {
                 var current: PageKey? = null
                 val total = max(1, wb.events.size)
                 wb.events.forEachIndexed { i, ev ->
-                    ensure(ev.pageKey)
+                    val st = ensure(ev.pageKey)
                     if (ev.shape == null) {
-                        pageShapes[ev.pageKey]!!.remove(ev.sid)
+                        st.shapes.remove(ev.sid)
                         repaint(ev.pageKey)
                     } else {
-                        pageShapes[ev.pageKey]!![ev.sid] = ev.shape
-                        WhiteboardEngine.drawShape(pageCanvases[ev.pageKey]!!, ev.shape, scale, w, h)
+                        st.shapes[ev.sid] = ev.shape
+                        WhiteboardEngine.drawShape(st.canvas, ev.shape, st.scaleX, st.scaleY, st.w, st.h)
                     }
                     current = ev.pageKey
                     if (ev.t - lastEmit >= intervalMs) {
@@ -188,7 +218,7 @@ object VideoEngine {
                 }
             }
         } finally {
-            pageBitmaps.values.forEach { it.recycle() }
+            states.values.forEach { it.bitmap.recycle() }
         }
         return frames
     }
@@ -222,7 +252,7 @@ object VideoEngine {
         val shares = streams.filter { it.type == "screenshare" }
         val wb = WhiteboardEngine.loadFromPackage(zf)
         val pdfNav = WhiteboardEngine.loadPdfContent(zf)
-        if (wb.pages.isEmpty() && shares.isEmpty() && !(pdfNav.isNotEmpty() && pdfPaths.isNotEmpty())) {
+        if (wb.pages.isEmpty() && wb.nav.isEmpty() && shares.isEmpty() && !(pdfNav.isNotEmpty() && pdfPaths.isNotEmpty())) {
             return null
         }
 
@@ -241,19 +271,27 @@ object VideoEngine {
             onProgress = onProgress
         )
 
-        onProgress?.invoke("رندر فریم‌های وایت‌بورد...", 39)
+        onProgress?.invoke("رندر فریم‌های وایت‌بورد و جزوه...", 39)
         var wbFrames = emptyList<Pair<Double, File>>()
-        if (wb.pages.isNotEmpty()) {
-            if (pdfNav.isNotEmpty() && pdfPaths.isNotEmpty()) {
-                val fidx = wb.pages.first().fidx
-                val nav = pdfNav.map { (t, p) -> NavEvent(t, PageKey(fidx, p)) }.toMutableList()
+        if (wb.pages.isNotEmpty() || wb.nav.isNotEmpty()) {
+            // Only fall back to legacy pdfNav override when recording had NO explicit ctID switching
+            if (!wb.hasExplicitContentSwitching && pdfNav.isNotEmpty() && pdfPaths.isNotEmpty()) {
+                val fidx = wb.pages.firstOrNull()?.fidx ?: 0
+                val bId = wb.pages.firstOrNull()?.boardId ?: "default"
+                val nav = pdfNav.map { (t, p) -> NavEvent(t, PageKey(fidx, bId, p, isPdfOverlay = true)) }.toMutableList()
                 if (nav.isNotEmpty() && nav.first().t > 0) {
                     nav.add(0, NavEvent(0L, nav.first().pageKey))
                 }
                 wb.nav = nav
             }
             val viewKeys = (wb.pages + wb.nav.map { it.pageKey }).distinct().sorted()
-            val backgrounds = WhiteboardEngine.pdfBackgrounds(pdfPaths, viewKeys, quality.width, quality.height)
+            val backgrounds = WhiteboardEngine.pdfBackgrounds(
+                pdfPaths = pdfPaths,
+                pageKeys = viewKeys,
+                hasExplicitSwitching = wb.hasExplicitContentSwitching,
+                targetW = quality.width,
+                targetH = quality.height
+            )
             try {
                 wbFrames = buildFrames(
                     wb = wb,
@@ -263,15 +301,15 @@ object VideoEngine {
                     maxFps = maxFps,
                     backgrounds = backgrounds
                 ) { done, total ->
-                    val pct = 25 + (35 * done / max(1, total))
-                    onProgress?.invoke("رندر فریم‌های وایت‌بورد ($done/$total)...", pct)
+                    val pct = 39 + (23 * done / max(1, total))
+                    onProgress?.invoke("رندر فریم‌ها ($done/$total)...", pct)
                 }
             } finally {
-                backgrounds.values.forEach { it.recycle() }
+                backgrounds.values.forEach { it.bitmap.recycle() }
             }
         }
 
-        onProgress?.invoke("استخراج اشتراک صفحه (Screen Share)...", 62)
+        onProgress?.invoke("استخراج اشتراک صفحه (Screen Share)...", 63)
         val ssDir = File(workDir, "ss").apply { mkdirs() }
         val windows = mutableListOf<Pair<Double, Double>>()
         val ssFrames = mutableListOf<Pair<Double, File>>()
@@ -282,7 +320,7 @@ object VideoEngine {
             if (!zf.extractEntryTo(flvName, flvFile)) return@forEachIndexed
             val start = s.startMs / 1000.0
             val dur = TimelineAndAudio.metaSeconds(zf, "${s.name}.xml").let { if (it > 0) it else 60.0 }
-            val pat = File(ssDir, "${si}_%05d.png").absolutePath
+            val pat = File(ssDir, "${si}_%05d.jpg").absolutePath
             val vf = "fps=1,scale=${quality.width}:${quality.height}:force_original_aspect_ratio=decrease," +
                 "pad=${quality.width}:${quality.height}:(ow-iw)/2:(oh-ih)/2:color=black"
             FFmpegKit.executeWithArguments(
@@ -290,7 +328,7 @@ object VideoEngine {
             )
             var k = 0
             while (true) {
-                val f = File(ssDir, String.format(Locale.US, "%d_%05d.png", si, k + 1))
+                val f = File(ssDir, String.format(Locale.US, "%d_%05d.jpg", si, k + 1))
                 if (!f.exists()) break
                 ssFrames.add((start + k) to f)
                 k++
@@ -304,11 +342,11 @@ object VideoEngine {
         frames.addAll(wbFrames.filter { !inShare(it.first) })
         frames.addAll(ssFrames)
 
-        val blankFile = File(workDir, "blank0.png")
+        val blankFile = File(workDir, "blank0.jpg")
         val blankBmp = Bitmap.createBitmap(quality.width, quality.height, Bitmap.Config.ARGB_8888).apply {
             eraseColor(Color.WHITE)
         }
-        savePng(blankBmp, blankFile)
+        saveFrame(blankBmp, blankFile)
         blankBmp.recycle()
 
         if (frames.isEmpty() || frames.minOf { it.first } > 0.3) {
@@ -346,7 +384,7 @@ object VideoEngine {
 
         val totalMin = (masterS / 60.0).roundToInt().coerceAtLeast(1)
         var lastStatMs = 0L
-        com.arthenica.ffmpegkit.FFmpegKitConfig.enableStatisticsCallback { stats ->
+        FFmpegKitConfig.enableStatisticsCallback { stats ->
             val now = System.currentTimeMillis()
             if (now - lastStatMs >= 1000L && masterS > 0) {
                 lastStatMs = now
@@ -360,7 +398,7 @@ object VideoEngine {
         val session = try {
             FFmpegKit.executeWithArguments(args.toTypedArray())
         } finally {
-            com.arthenica.ffmpegkit.FFmpegKitConfig.enableStatisticsCallback(null)
+            FFmpegKitConfig.enableStatisticsCallback(null)
         }
         if (!ReturnCode.isSuccess(session.returnCode)) {
             throw RuntimeException("خطا در ساخت ویدیو (FFmpeg): ${session.failStackTrace ?: session.output}")
