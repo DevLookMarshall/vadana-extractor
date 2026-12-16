@@ -32,7 +32,7 @@ enum class OutputMode(val title: String, val subtitle: String) {
 data class UiState(
     val url: String = "",
     val mode: OutputMode = OutputMode.VIDEO,
-    val quality: VideoQuality = VideoQuality.FHD_1080,
+    val quality: VideoQuality = VideoQuality.HD_720,
     val isRunning: Boolean = false,
     val statusText: String = "لینک ضبط‌شده وادانا را وارد کنید",
     val progress: Int = 0,

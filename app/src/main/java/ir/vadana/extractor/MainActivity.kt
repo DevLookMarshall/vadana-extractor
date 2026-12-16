@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -194,6 +195,19 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
 
             item {
                 if (state.isRunning) {
+                    var elapsedSec by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                    androidx.compose.runtime.LaunchedEffect(state.isRunning) {
+                        elapsedSec = 0
+                        while (true) {
+                            kotlinx.coroutines.delay(1000L)
+                            elapsedSec++
+                        }
+                    }
+                    val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = state.progress / 100f,
+                        label = "progressAnim"
+                    )
+                    val timerText = String.format(java.util.Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         shape = RoundedCornerShape(14.dp)
@@ -201,14 +215,31 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(state.statusText, fontSize = 13.sp)
-                                Text("${state.progress}%", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    androidx.compose.material3.CircularProgressIndicator(
+                                        modifier = Modifier.width(18.dp).height(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(state.statusText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "${state.progress}% • $timerText",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             LinearProgressIndicator(
-                                progress = { state.progress / 100f },
+                                progress = { animatedProgress },
                                 modifier = Modifier.fillMaxWidth().height(8.dp)
                             )
                             Spacer(Modifier.height(10.dp))

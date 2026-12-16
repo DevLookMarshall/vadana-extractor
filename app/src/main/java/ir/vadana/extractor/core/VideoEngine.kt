@@ -211,8 +211,8 @@ object VideoEngine {
         workDir: File,
         outFile: File,
         pdfPaths: List<File> = emptyList(),
-        quality: VideoQuality = VideoQuality.FHD_1080,
-        maxFps: Float = 2f,
+        quality: VideoQuality = VideoQuality.HD_720,
+        maxFps: Float = 1f,
         onProgress: ((String, Int) -> Unit)? = null
     ): File? {
         workDir.mkdirs()
@@ -338,7 +338,24 @@ object VideoEngine {
         }
         args += outFile.absolutePath
 
-        val session = FFmpegKit.executeWithArguments(args.toTypedArray())
+        val totalMin = (masterS / 60.0).roundToInt().coerceAtLeast(1)
+        var lastStatMs = 0L
+        com.arthenica.ffmpegkit.FFmpegKitConfig.enableStatisticsCallback { stats ->
+            val now = System.currentTimeMillis()
+            if (now - lastStatMs >= 1000L && masterS > 0) {
+                lastStatMs = now
+                val curSec = stats.time / 1000.0
+                val frac = (curSec / masterS).coerceIn(0.0, 1.0)
+                val pct = (76 + (frac * 23).toInt()).coerceIn(76, 99)
+                val curMin = (curSec / 60.0).roundToInt()
+                onProgress?.invoke("انکد ویدیو ($curMin از $totalMin دقیقه)...", pct)
+            }
+        }
+        val session = try {
+            FFmpegKit.executeWithArguments(args.toTypedArray())
+        } finally {
+            com.arthenica.ffmpegkit.FFmpegKitConfig.enableStatisticsCallback(null)
+        }
         if (!ReturnCode.isSuccess(session.returnCode)) {
             throw RuntimeException("خطا در ساخت ویدیو (FFmpeg): ${session.failStackTrace ?: session.output}")
         }
