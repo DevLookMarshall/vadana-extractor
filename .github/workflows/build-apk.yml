@@ -28,22 +28,21 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload APK artifacts
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VadanaExtractor-APKs
-          path: app/build/outputs/apk/debug/*.apk
+          name: VadanaExtractor-v1.1.0
+          path: app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Publish APKs to v1.0.0 Release
+      - name: Publish APK to v1.0.0 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk VadanaExtractor-arm64-v8a.apk
-          cp app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk VadanaExtractor-armeabi-v7a.apk
+          cp app/build/outputs/apk/debug/app-debug.apk VadanaExtractor-v1.1.0.apk
           if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 VadanaExtractor-arm64-v8a.apk VadanaExtractor-armeabi-v7a.apk --clobber
+            gh release upload v1.0.0 VadanaExtractor-v1.1.0.apk --clobber
           else
-            gh release create v1.0.0 VadanaExtractor-arm64-v8a.apk VadanaExtractor-armeabi-v7a.apk \
+            gh release create v1.0.0 VadanaExtractor-v1.1.0.apk \
               --title "Vadana Extractor v1.1.0" \
-              --notes "Native Android app (Kotlin + Jetpack Compose + FFmpegKit). Download arm64-v8a for modern Android phones (~25MB) or armeabi-v7a for older 32-bit devices."
+              --notes "Native Android app (Kotlin + Jetpack Compose + FFmpegKit)."
           fi
