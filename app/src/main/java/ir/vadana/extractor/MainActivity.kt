@@ -299,12 +299,18 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
 
             if (state.outputFiles.isNotEmpty()) {
                 item {
-                    Text(
-                        text = "فایل‌های خروجی (${state.outputFiles.size})",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
+                    Column(modifier = Modifier.padding(top = 6.dp)) {
+                        Text(
+                            text = "فایل‌های خروجی (${state.outputFiles.size})",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+                        Text(
+                            text = "مسیر ذخیره: Downloads/VadanaExtractor",
+                            fontSize = 12.sp,
+                            color = Color(0xFF38BDF8)
+                        )
+                    }
                 }
                 items(state.outputFiles) { file ->
                     OutputFileRow(file = file, context = context)

@@ -179,8 +179,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             if (saved.isEmpty()) {
                                 throw RuntimeException("هیچ فایل یا اسلاید اشتراک‌گذاری‌شده‌ای در این کلاس پیدا نشد.")
                             }
-                            log("Saved ${saved.size} slides")
-                            updateProgress("تعداد ${saved.size} فایل ذخیره شد!", 100)
+                            saved.forEach { exportToPublicDownloads(it) }
+                            log("Saved ${saved.size} slides to Downloads/VadanaExtractor/")
+                            updateProgress("ذخیره شد در Downloads/VadanaExtractor (${saved.size} فایل)", 100)
                         }
 
                         OutputMode.WHITEBOARD_PDF -> {
@@ -198,8 +199,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             val outPdf = File(sessionOutDir, "${rec.recId}_whiteboard.pdf")
                             val res = WhiteboardEngine.makePdf(zf, outPdf, pdfPaths = pdfs)
                                 ?: throw RuntimeException("محتوای وایت‌بوردی در این کلاس یافت نشد.")
-                            log("Whiteboard PDF ready: ${res.name} (${res.length() / 1024} KB)")
-                            updateProgress("PDF وایت‌بورد آماده شد: ${res.name}", 100)
+                            exportToPublicDownloads(res)
+                            log("Whiteboard PDF ready: Downloads/VadanaExtractor/${res.name}")
+                            updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
                         }
 
                         OutputMode.AUDIO -> {
@@ -208,8 +210,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             val res = TimelineAndAudio.extractAudio(zf, workDir, outAudio) { fr ->
                                 updateProgress("استخراج صدا...", 35 + (fr * 60).toInt())
                             } ?: throw RuntimeException("فایل صوتی در این کلاس یافت نشد.")
-                            log("Audio ready: ${res.name} (${res.length() / 1024} KB)")
-                            updateProgress("فایل صوتی آماده شد: ${res.name}", 100)
+                            exportToPublicDownloads(res)
+                            log("Audio ready: Downloads/VadanaExtractor/${res.name}")
+                            updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
                         }
 
                         OutputMode.VIDEO -> {
@@ -243,11 +246,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 val fallbackAudio = File(sessionOutDir, "${rec.recId}_audio.m4a")
                                 TimelineAndAudio.extractAudio(zf, workDir, fallbackAudio)
                                     ?: throw RuntimeException("محتوای ویدیویی یا صوتی قابل استخراج در این کلاس یافت نشد.")
-                                log("Fallback audio saved: ${fallbackAudio.name}")
-                                updateProgress("فقط صدا موجود بود و ذخیره شد!", 100)
+                                exportToPublicDownloads(fallbackAudio)
+                                log("Fallback audio saved: Downloads/VadanaExtractor/${fallbackAudio.name}")
+                                updateProgress("ذخیره شد در Downloads/VadanaExtractor/${fallbackAudio.name}", 100)
                             } else {
-                                log("MP4 ready: ${res.name} (${res.length() / (1024 * 1024)} MB)")
-                                updateProgress("ویدیو با موفقیت ساخته شد!", 100)
+                                exportToPublicDownloads(res)
+                                log("MP4 ready: Downloads/VadanaExtractor/${res.name} (${res.length() / (1024 * 1024)} MB)")
+                                updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
                             }
                         }
                     }
@@ -267,6 +272,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ExtractionService.stop(ctx)
                 workDir.deleteRecursively()
             }
+        }
+    }
+
+    private fun exportToPublicDownloads(file: File) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val resolver = getApplication<Application>().contentResolver
+                val mime = when (file.extension.lowercase()) {
+                    "mp4" -> "video/mp4"
+                    "pdf" -> "application/pdf"
+                    "m4a" -> "audio/mp4"
+                    "mp3" -> "audio/mpeg"
+                    else -> "application/octet-stream"
+                }
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, file.name)
+                    put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
+                    put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VadanaExtractor")
+                    put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        file.inputStream().use { it.copyTo(out, 65536) }
+                    }
+                    values.clear()
+                    values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                }
+            }
+        } catch (e: Exception) {
+            log("MediaStore export note: ${e.message}")
         }
     }
 
