@@ -27,7 +27,7 @@ object VideoEngine {
     private fun savePng(bmp: Bitmap, dest: File) {
         dest.parentFile?.mkdirs()
         FileOutputStream(dest).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
         }
     }
 
@@ -326,15 +326,15 @@ object VideoEngine {
             args += listOf("-i", audioFile.absolutePath)
         }
         args += listOf(
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "26",
             "-pix_fmt", "yuv420p",
             "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-            "-r", maxFps.roundToInt().coerceAtLeast(2).toString(),
+            "-r", "2",
             "-movflags", "+faststart",
             "-t", String.format(Locale.US, "%.3f", masterS)
         )
         if (audioFile != null) {
-            args += listOf("-c:a", "aac", "-b:a", "96k", "-af", DENOISE_AF)
+            args += listOf("-c:a", "copy")
         }
         args += outFile.absolutePath
 
