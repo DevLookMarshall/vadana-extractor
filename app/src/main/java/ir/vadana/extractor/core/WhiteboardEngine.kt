@@ -139,6 +139,33 @@ object WhiteboardEngine {
         return Shape(kind = "text", depth = depth, t = t, x = bx, y = by, lines = lines, color = col, size = sz)
     }
 
+    private inline fun forEachMessage(xml: String, block: (Long, String) -> Unit) {
+        var pos = 0
+        val len = xml.length
+        while (pos < len) {
+            val start = xml.indexOf("<Message ", pos)
+            if (start == -1) break
+            val tagEnd = xml.indexOf('>', start)
+            if (tagEnd == -1) break
+            val end = xml.indexOf("</Message>", tagEnd)
+            if (end == -1) break
+            val header = xml.substring(start, tagEnd)
+            val tIdx = header.indexOf("time=\"")
+            if (tIdx != -1) {
+                val tStart = tIdx + 6
+                val tEnd = header.indexOf('"', tStart)
+                if (tEnd != -1) {
+                    val t = header.substring(tStart, tEnd).toLongOrNull()
+                    if (t != null) {
+                        val body = xml.substring(tagEnd + 1, end)
+                        block(t, body)
+                    }
+                }
+            }
+            pos = end + 10
+        }
+    }
+
     fun loadFromPackage(zf: ZipFile): Whiteboard {
         val fts = zf.entries().asSequence()
             .map { it.name }
@@ -153,15 +180,16 @@ object WhiteboardEngine {
         fts.forEachIndexed { fidx, name ->
             val xml = zf.readTextOrNull(name) ?: return@forEachIndexed
             if ("set_WB_So" !in xml) return@forEachIndexed
-            for (m in MSG_RE.findAll(xml)) {
-                val t = m.groupValues[1].toLongOrNull() ?: continue
-                val body = m.groupValues[2]
-                CURPAGE_RE.find(body)?.let { cp ->
-                    cp.groupValues[1].toIntOrNull()?.let { p ->
-                        mergedNav.add(NavEvent(t, PageKey(fidx, p)))
+            forEachMessage(xml) { t, body ->
+                if ("currentPage" in body) {
+                    CURPAGE_RE.find(body)?.let { cp ->
+                        cp.groupValues[1].toIntOrNull()?.let { p ->
+                            mergedNav.add(NavEvent(t, PageKey(fidx, p)))
+                        }
                     }
                 }
-                val pg = PAGE_RE.find(body)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+                if ("set_WB_So_" !in body) return@forEachMessage
+                val pg = PAGE_RE.find(body)?.groupValues?.get(1)?.toIntOrNull() ?: return@forEachMessage
                 val pk = PageKey(fidx, pg)
                 val pageMap = mergedFinal.getOrPut(pk) { mutableMapOf() }
                 for (cm in CHANGE_RE.findAll(body)) {
@@ -196,9 +224,9 @@ object WhiteboardEngine {
         for (name in fts) {
             val xml = zf.readTextOrNull(name) ?: continue
             if ("pdfContent" !in xml) continue
-            for (m in MSG_RE.findAll(xml)) {
-                val t = m.groupValues[1].toLongOrNull() ?: continue
-                val pg = TPGNUM_RE.find(m.groupValues[2])?.groupValues?.get(1)?.toIntOrNull() ?: continue
+            forEachMessage(xml) { t, body ->
+                if ("tPgNum-" !in body) return@forEachMessage
+                val pg = TPGNUM_RE.find(body)?.groupValues?.get(1)?.toIntOrNull() ?: return@forEachMessage
                 nav.add(t to pg)
             }
         }
@@ -215,10 +243,8 @@ object WhiteboardEngine {
         for (name in fts) {
             val xml = zf.readTextOrNull(name) ?: continue
             if ("setPointerSo" !in xml) continue
-            for (m in MSG_RE.findAll(xml)) {
-                val body = m.groupValues[2]
-                if ("setPointerSo" !in body) continue
-                val t = m.groupValues[1].toLongOrNull() ?: continue
+            forEachMessage(xml) { t, body ->
+                if ("setPointerSo" !in body) return@forEachMessage
                 var touched = false
                 for (pm in PTR_CHANGE_RE.findAll(body)) {
                     val nm = pm.groupValues[1]
