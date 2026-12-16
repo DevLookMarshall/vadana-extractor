@@ -171,10 +171,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
 
                         OutputMode.VIDEO -> {
-                            updateProgress("دانلود اسلایدهای پس‌زمینه...", 22)
+                            updateProgress("بررسی اسلایدهای پس‌زمینه...", 21)
                             val slidesDir = File(workDir, "slides")
                             val pdfs = try {
-                                SlidesExtractor.downloadSlides(client, zf, slidesDir, exts = setOf(".pdf"))
+                                SlidesExtractor.downloadSlides(client, zf, slidesDir, exts = setOf(".pdf")) { done, total ->
+                                    val pct = 21 + (4 * done / total.coerceAtLeast(1))
+                                    updateProgress("دانلود اسلاید پس‌زمینه ($done/$total)...", pct)
+                                }
                             } catch (_: Exception) {
                                 emptyList()
                             }
@@ -218,6 +221,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelExtraction() {
+        com.arthenica.ffmpegkit.FFmpegKit.cancel()
         currentJob?.cancel()
         ExtractionService.stop(getApplication())
         _state.update { it.copy(isRunning = false, statusText = "لغو شد", progress = 0) }

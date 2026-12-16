@@ -236,9 +236,9 @@ class ConnectClient(
             return OkHttpClient.Builder()
                 .sslSocketFactory(sslContext.socketFactory, trustAll[0] as X509TrustManager)
                 .hostnameVerifier { _, _ -> true }
-                .connectTimeout(60, TimeUnit.SECONDS)
-                .readTimeout(300, TimeUnit.SECONDS)
-                .writeTimeout(60, TimeUnit.SECONDS)
+                .connectTimeout(25, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .build()
         }

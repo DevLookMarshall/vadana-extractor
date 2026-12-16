@@ -216,6 +216,7 @@ object VideoEngine {
         onProgress: ((String, Int) -> Unit)? = null
     ): File? {
         workDir.mkdirs()
+        onProgress?.invoke("تحلیل ساختار و تایم‌لاین کلاس...", 26)
         val idxXml = zf.readTextOrNull("indexstream.xml") ?: return null
         val streams = TimelineAndAudio.parseStreams(idxXml)
         val shares = streams.filter { it.type == "screenshare" }
@@ -231,10 +232,10 @@ object VideoEngine {
             wb.durationMs / 1000.0
         )
 
-        onProgress?.invoke("میکس صدای اصلی کلاس...", 12)
+        onProgress?.invoke("میکس صدای اصلی کلاس...", 30)
         val audioFile = TimelineAndAudio.buildMasterAudio(zf, streams, workDir, File(workDir, "master.m4a"))
 
-        onProgress?.invoke("رندر فریم‌های وایت‌بورد...", 25)
+        onProgress?.invoke("رندر فریم‌های وایت‌بورد...", 38)
         var wbFrames = emptyList<Pair<Double, File>>()
         if (wb.pages.isNotEmpty()) {
             if (pdfNav.isNotEmpty() && pdfPaths.isNotEmpty()) {
