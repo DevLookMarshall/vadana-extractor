@@ -31,6 +31,8 @@ enum class OutputMode(val title: String, val subtitle: String) {
 
 data class UiState(
     val url: String = "",
+    val customName: String = "",
+    val showNameSheet: Boolean = false,
     val mode: OutputMode = OutputMode.VIDEO,
     val quality: VideoQuality = VideoQuality.HD_720,
     val isRunning: Boolean = false,
@@ -72,8 +74,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(logs = emptyList()) }
     }
 
-    fun onUrlChange(newUrl: String) {
-        _state.update { it.copy(url = newUrl, error = null) }
+    fun onUrlChange(newUrl: String, autoOpenSheet: Boolean = false) {
+        val trimmed = newUrl.trim()
+        var shouldOpen = false
+        if (autoOpenSheet && trimmed.isNotEmpty() && !_state.value.isRunning) {
+            val parsed = runCatching { RecordingParser.parseRecordingUrl(trimmed) }.getOrNull()
+            if (parsed != null && RecordingParser.isValidRecording(parsed)) {
+                shouldOpen = true
+            }
+        }
+        _state.update {
+            it.copy(
+                url = newUrl,
+                error = null,
+                showNameSheet = if (shouldOpen) true else it.showNameSheet
+            )
+        }
+    }
+
+    fun onCustomNameChange(name: String) {
+        _state.update { it.copy(customName = name) }
+    }
+
+    fun openNameSheetIfValid() {
+        val rawUrl = _state.value.url.trim()
+        if (rawUrl.isEmpty()) {
+            _state.update { it.copy(error = "لطفاً ابتدا لینک کلاس را وارد کنید.") }
+            return
+        }
+        val parsed = try {
+            RecordingParser.parseRecordingUrl(rawUrl)
+        } catch (_: Exception) {
+            _state.update { it.copy(error = "فرمت لینک معتبر نیست.") }
+            return
+        }
+        if (!RecordingParser.isValidRecording(parsed)) {
+            _state.update { it.copy(error = "لینک وادانا یا Adobe Connect معتبر نیست.") }
+            return
+        }
+        _state.update { it.copy(error = null, showNameSheet = true) }
+    }
+
+    fun dismissNameSheet() {
+        _state.update { it.copy(showNameSheet = false) }
     }
 
     fun onModeChange(mode: OutputMode) {
@@ -84,6 +127,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(quality = quality) }
     }
 
+    fun deleteOutputFile(file: File) {
+        runCatching { file.delete() }
+        refreshOutputFiles()
+    }
+
     fun refreshOutputFiles() {
         val files = outputRoot.walkTopDown()
             .filter { it.isFile && it.extension.lowercase() in setOf("mp4", "pdf", "m4a", "mp3", "pptx", "docx") }
@@ -92,7 +140,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(outputFiles = files) }
     }
 
-    fun startExtraction() {
+    fun sanitizeFileName(raw: String, fallback: String): String {
+        val cleaned = raw.trim()
+            .replace(Regex("""[/\\:*?"<>|]"""), "_")
+            .replace(Regex("""\s+"""), " ")
+            .trim('.')
+            .trim()
+            .take(80)
+        return cleaned.ifEmpty { fallback }
+    }
+
+    fun startExtraction(customFileName: String? = null) {
         val rawUrl = _state.value.url.trim()
         if (rawUrl.isEmpty()) {
             _state.update { it.copy(error = "لطفاً لینک کلاس را وارد کنید.") }
@@ -112,10 +170,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         val mode = _state.value.mode
         val quality = _state.value.quality
+        val chosenName = customFileName ?: _state.value.customName
 
         currentJob?.cancel()
         currentJob = viewModelScope.launch(Dispatchers.IO) {
-            _state.update { it.copy(isRunning = true, error = null, logs = emptyList(), progress = 2, statusText = "بررسی لینک کلاس...") }
+            _state.update {
+                it.copy(
+                    showNameSheet = false,
+                    isRunning = true,
+                    error = null,
+                    logs = emptyList(),
+                    progress = 2,
+                    statusText = "بررسی لینک کلاس..."
+                )
+            }
             log("START mode=${mode.name} quality=${quality.name}")
             log("URL host=${parsed.host} recId=${parsed.recId} hasToken=${parsed.token.isNotEmpty()}")
             ExtractionService.start(ctx, "شروع دانلود از وادانا...")
@@ -160,7 +228,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 log("ZIP downloaded: ${String.format(java.util.Locale.US, "%.2f", zipFile.length() / (1024.0 * 1024.0))} MB")
 
-                val sessionOutDir = File(outputRoot, rec.recId).apply { mkdirs() }
+                val baseName = sanitizeFileName(chosenName, rec.recId)
+                val sessionOutDir = File(outputRoot, baseName).apply { mkdirs() }
 
                 ZipFile(zipFile).use { zf ->
                     val entryNames = zf.entries().asSequence().map { it.name }.toList()
@@ -196,7 +265,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 emptyList()
                             }
                             updateProgress("در حال ساخت PDF وایت‌بورد...", 55)
-                            val outPdf = File(sessionOutDir, "${rec.recId}_whiteboard.pdf")
+                            val pdfFileName = if (chosenName.isNotBlank()) "$baseName.pdf" else "${rec.recId}_whiteboard.pdf"
+                            val outPdf = File(sessionOutDir, pdfFileName)
                             val res = WhiteboardEngine.makePdf(zf, outPdf, pdfPaths = pdfs)
                                 ?: throw RuntimeException("محتوای وایت‌بوردی در این کلاس یافت نشد.")
                             exportToPublicDownloads(res)
@@ -206,7 +276,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
                         OutputMode.AUDIO -> {
                             updateProgress("در حال استخراج صدای کلاس...", 35)
-                            val outAudio = File(sessionOutDir, "${rec.recId}_audio.m4a")
+                            val audioFileName = if (chosenName.isNotBlank()) "$baseName.m4a" else "${rec.recId}_audio.m4a"
+                            val outAudio = File(sessionOutDir, audioFileName)
                             val res = TimelineAndAudio.extractAudio(zf, workDir, outAudio) { fr ->
                                 updateProgress("استخراج صدا...", 35 + (fr * 60).toInt())
                             } ?: throw RuntimeException("فایل صوتی در این کلاس یافت نشد.")
@@ -229,7 +300,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 emptyList()
                             }
                             log("BG PDFs downloaded: ${pdfs.size}")
-                            val outMp4 = File(sessionOutDir, "${rec.recId}_${quality.name.lowercase()}.mp4")
+                            val mp4FileName = if (chosenName.isNotBlank()) "$baseName.mp4" else "${rec.recId}_${quality.name.lowercase()}.mp4"
+                            val outMp4 = File(sessionOutDir, mp4FileName)
                             val res = VideoEngine.makeFullVideo(
                                 zf = zf,
                                 workDir = workDir,
@@ -243,7 +315,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             if (res == null) {
                                 log("No video content; falling back to audio...")
                                 updateProgress("ویدیو نداشت؛ در حال استخراج صدا...", 60)
-                                val fallbackAudio = File(sessionOutDir, "${rec.recId}_audio.m4a")
+                                val fallbackName = if (chosenName.isNotBlank()) "$baseName.m4a" else "${rec.recId}_audio.m4a"
+                                val fallbackAudio = File(sessionOutDir, fallbackName)
                                 TimelineAndAudio.extractAudio(zf, workDir, fallbackAudio)
                                     ?: throw RuntimeException("محتوای ویدیویی یا صوتی قابل استخراج در این کلاس یافت نشد.")
                                 exportToPublicDownloads(fallbackAudio)
@@ -258,7 +331,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 refreshOutputFiles()
-                _state.update { it.copy(isRunning = false) }
+                _state.update { it.copy(isRunning = false, customName = "") }
             } catch (e: Exception) {
                 log("ERROR: ${e.javaClass.simpleName}: ${e.message}")
                 _state.update {
