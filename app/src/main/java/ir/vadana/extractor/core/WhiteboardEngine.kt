@@ -374,19 +374,29 @@ object WhiteboardEngine {
         for (p in pdfPaths) {
             val n = pdfPageCount(p)
             if (n <= 0) continue
-            if (nums.all { it in 0 until n }) {
-                val map = mutableMapOf<PageKey, Bitmap>()
-                for ((k, num) in pageKeys.zip(nums)) {
-                    renderPdfPage(p, num, targetW, targetH)?.let { map[k] = it }
+            val map = mutableMapOf<PageKey, Bitmap>()
+            // 1. Direct 0-based match (map every page that fits inside PDF page count)
+            val zeroMatches = pageKeys.filter { it.page in 0 until n }
+            if (zeroMatches.isNotEmpty()) {
+                for (k in zeroMatches) {
+                    renderPdfPage(p, k.page, targetW, targetH)?.let { map[k] = it }
                 }
-                return map
+                if (map.isNotEmpty()) return map
             }
+            // 2. Fallback 1-based match (e.g. whiteboard pages 1..n)
+            val oneMatches = pageKeys.filter { (it.page - 1) in 0 until n }
+            if (oneMatches.isNotEmpty()) {
+                for (k in oneMatches) {
+                    renderPdfPage(p, k.page - 1, targetW, targetH)?.let { map[k] = it }
+                }
+                if (map.isNotEmpty()) return map
+            }
+            // 3. Fallback 1:1 by order when page counts match
             if (n == pageKeys.size) {
-                val map = mutableMapOf<PageKey, Bitmap>()
                 pageKeys.forEachIndexed { i, k ->
                     renderPdfPage(p, i, targetW, targetH)?.let { map[k] = it }
                 }
-                return map
+                if (map.isNotEmpty()) return map
             }
         }
         return emptyMap()
