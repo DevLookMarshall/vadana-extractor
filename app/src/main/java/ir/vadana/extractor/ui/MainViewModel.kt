@@ -8,6 +8,8 @@ import ir.vadana.extractor.core.ConnectClient
 import ir.vadana.extractor.core.OutputMode
 import ir.vadana.extractor.core.RecordingParser
 import ir.vadana.extractor.core.SlidesExtractor
+import ir.vadana.extractor.core.SmartDownloadSummary
+import ir.vadana.extractor.core.SmartItemState
 import ir.vadana.extractor.core.TimelineAndAudio
 import ir.vadana.extractor.core.VideoEngine
 import ir.vadana.extractor.core.VideoQuality
@@ -27,12 +29,13 @@ data class UiState(
     val url: String = "",
     val customName: String = "",
     val showNameSheet: Boolean = false,
-    val mode: OutputMode = OutputMode.VIDEO,
+    val mode: OutputMode = OutputMode.SMART_ALL,
     val quality: VideoQuality = VideoQuality.HD_720,
     val isRunning: Boolean = false,
     val statusText: String = "لینک ضبط‌شده وادانا را وارد کنید",
     val progress: Int = 0,
     val error: String? = null,
+    val smartSummary: SmartDownloadSummary? = null,
     val logs: List<String> = emptyList(),
     val outputFiles: List<File> = emptyList()
 )
@@ -232,6 +235,85 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     log("ZIP entries=${entryNames.size}, flv=$flvCount, ftcontent=$ftCount, hasIdx=${"indexstream.xml" in entryNames}")
 
                     when (mode) {
+                        OutputMode.SMART_ALL -> {
+                            _state.update { it.copy(smartSummary = null) }
+                            // 1) Raw slides / PDFs
+                            updateProgress("دانلود هوشمند (۱/۴): بررسی فایل‌های PDF خام...", 22)
+                            val rawSlides = runCatching {
+                                SlidesExtractor.downloadSlides(client, zf, sessionOutDir) { d, tot ->
+                                    log("Smart Raw Slide $d/$tot")
+                                    updateProgress("دانلود هوشمند (۱/۴): فایل خام $d از $tot...", 23 + (5 * d / tot.coerceAtLeast(1)))
+                                }
+                            }.onFailure { log("Smart Raw Slides note: ${it.message}") }.getOrDefault(emptyList())
+                            rawSlides.forEach { exportToPublicDownloads(it) }
+                            val pdfPaths = rawSlides.filter { it.extension.equals("pdf", true) }
+
+                            // 2) Standalone audio
+                            updateProgress("دانلود هوشمند (۲/۴): استخراج صوت مستقل کلاس...", 30)
+                            var audioErr: String? = null
+                            val audioFile = try {
+                                val audioOut = File(sessionOutDir, "${baseName}_audio.m4a")
+                                TimelineAndAudio.extractAudio(zf, File(workDir, "smart_audio"), audioOut)?.also {
+                                    exportToPublicDownloads(it)
+                                }
+                            } catch (e: Exception) {
+                                audioErr = e.message
+                                log("Smart Audio error: ${e.message}")
+                                null
+                            }
+
+                            // 3) Handwritten whiteboard PDF
+                            updateProgress("دانلود هوشمند (۳/۴): ساخت PDF دست‌نویس وایت‌بورد...", 38)
+                            var wbErr: String? = null
+                            val wbFile = try {
+                                val wbOut = File(sessionOutDir, "${baseName}_whiteboard.pdf")
+                                WhiteboardEngine.makePdf(zf, wbOut, pdfPaths = pdfPaths)?.also {
+                                    exportToPublicDownloads(it)
+                                }
+                            } catch (e: Exception) {
+                                wbErr = e.message
+                                log("Smart WB error: ${e.message}")
+                                null
+                            }
+
+                            // 4) Full synced video
+                            updateProgress("دانلود هوشمند (۴/۴): ساخت فیلم کامل کلاس...", 46)
+                            var videoErr: String? = null
+                            val videoFile = try {
+                                val mp4Out = File(sessionOutDir, "${baseName}_video.mp4")
+                                VideoEngine.makeFullVideo(
+                                    zf = zf,
+                                    workDir = File(workDir, "smart_video"),
+                                    outFile = mp4Out,
+                                    pdfPaths = pdfPaths,
+                                    quality = quality
+                                ) { stage, rawPct ->
+                                    val mapped = (46 + ((rawPct - 25).coerceAtLeast(0) * 53 / 75)).coerceIn(46, 99)
+                                    log("[$mapped%] $stage")
+                                    updateProgress("دانلود هوشمند (۴/۴): $stage", mapped)
+                                }?.also { exportToPublicDownloads(it) }
+                            } catch (e: Exception) {
+                                videoErr = e.message
+                                log("Smart Video error: ${e.message}")
+                                null
+                            }
+
+                            val summary = SmartDownloadSummary.build(
+                                videoFile = videoFile,
+                                videoError = videoErr,
+                                rawSlideFiles = rawSlides,
+                                whiteboardPdfFile = wbFile,
+                                whiteboardError = wbErr,
+                                audioFile = audioFile,
+                                audioError = audioErr
+                            )
+                            _state.update { it.copy(smartSummary = summary) }
+                            if (summary.items.none { it.state == SmartItemState.SAVED }) {
+                                throw RuntimeException(summary.headline)
+                            }
+                            updateProgress(summary.headline, 100)
+                        }
+
                         OutputMode.SLIDES -> {
                             updateProgress("در حال دانلود اسلایدها و فایل‌ها...", 35)
                             val saved = SlidesExtractor.downloadSlides(client, zf, sessionOutDir) { done, total ->

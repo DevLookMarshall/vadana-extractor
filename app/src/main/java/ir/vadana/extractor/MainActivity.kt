@@ -43,6 +43,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -56,6 +58,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -117,6 +120,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.vadana.extractor.core.OutputMode
 import ir.vadana.extractor.core.RecordingParser
+import ir.vadana.extractor.core.SmartItemState
 import ir.vadana.extractor.core.VideoQuality
 import ir.vadana.extractor.ui.MainViewModel
 import kotlinx.coroutines.delay
@@ -384,26 +388,64 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                             color = cs.onSurface
                         )
 
-                        val modes = OutputMode.entries
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ModeTonalCard(
+                                mode = OutputMode.SMART_ALL,
+                                icon = Icons.Rounded.AutoAwesome,
+                                selected = state.mode == OutputMode.SMART_ALL,
+                                enabled = !state.isRunning,
+                                onClick = { vm.onModeChange(OutputMode.SMART_ALL) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            AnimatedVisibility(
+                                visible = state.mode == OutputMode.SMART_ALL,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically()
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = cs.secondaryContainer.copy(alpha = 0.65f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Info,
+                                            contentDescription = null,
+                                            tint = cs.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "دانلود هوشمند همه موارد موجود را یک‌جا می‌گیرد: فیلم کامل کلاس + PDF خام + PDF دست‌نویس + صوت کلاس. اگر موردی در کلاس نباشد، خودکار رد می‌شود و در پایان گزارش دقیق نمایش داده می‌شود.",
+                                            style = ty.bodySmall,
+                                            color = cs.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 ModeTonalCard(
-                                    mode = modes[0],
+                                    mode = OutputMode.VIDEO,
                                     icon = Icons.Rounded.Movie,
-                                    selected = state.mode == modes[0],
+                                    selected = state.mode == OutputMode.VIDEO,
                                     enabled = !state.isRunning,
-                                    onClick = { vm.onModeChange(modes[0]) },
+                                    onClick = { vm.onModeChange(OutputMode.VIDEO) },
                                     modifier = Modifier.weight(1f)
                                 )
                                 ModeTonalCard(
-                                    mode = modes[1],
+                                    mode = OutputMode.WHITEBOARD_PDF,
                                     icon = Icons.Rounded.Draw,
-                                    selected = state.mode == modes[1],
+                                    selected = state.mode == OutputMode.WHITEBOARD_PDF,
                                     enabled = !state.isRunning,
-                                    onClick = { vm.onModeChange(modes[1]) },
+                                    onClick = { vm.onModeChange(OutputMode.WHITEBOARD_PDF) },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -412,26 +454,70 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 ModeTonalCard(
-                                    mode = modes[2],
+                                    mode = OutputMode.SLIDES,
                                     icon = Icons.Rounded.Slideshow,
-                                    selected = state.mode == modes[2],
+                                    selected = state.mode == OutputMode.SLIDES,
                                     enabled = !state.isRunning,
-                                    onClick = { vm.onModeChange(modes[2]) },
+                                    onClick = { vm.onModeChange(OutputMode.SLIDES) },
                                     modifier = Modifier.weight(1f)
                                 )
                                 ModeTonalCard(
-                                    mode = modes[3],
+                                    mode = OutputMode.AUDIO,
                                     icon = Icons.Rounded.GraphicEq,
-                                    selected = state.mode == modes[3],
+                                    selected = state.mode == OutputMode.AUDIO,
                                     enabled = !state.isRunning,
-                                    onClick = { vm.onModeChange(modes[3]) },
+                                    onClick = { vm.onModeChange(OutputMode.AUDIO) },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         }
 
                         AnimatedVisibility(
-                            visible = state.mode == OutputMode.VIDEO,
+                            visible = state.smartSummary != null,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            state.smartSummary?.let { summary ->
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = cs.surfaceContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = summary.headline,
+                                            style = ty.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.onSurface
+                                        )
+                                        summary.items.forEach { item ->
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (item.state == SmartItemState.SAVED) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
+                                                    contentDescription = null,
+                                                    tint = if (item.state == SmartItemState.SAVED) cs.primary else cs.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = "${item.label}: ${item.detail}",
+                                                    style = ty.bodySmall,
+                                                    color = cs.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = state.mode == OutputMode.SMART_ALL || state.mode == OutputMode.VIDEO,
                             enter = fadeIn() + expandVertically(),
                             exit = fadeOut() + shrinkVertically()
                         ) {
@@ -760,6 +846,7 @@ private fun FileNameBottomSheet(
         runCatching { RecordingParser.parseRecordingUrl(url).recId }.getOrDefault("vadana")
     }
     val ext = when (mode) {
+        OutputMode.SMART_ALL -> " (پکیج هوشمند)"
         OutputMode.VIDEO -> ".mp4"
         OutputMode.WHITEBOARD_PDF -> ".pdf"
         OutputMode.AUDIO -> ".m4a"
@@ -769,6 +856,7 @@ private fun FileNameBottomSheet(
         "${sanitize(customName, parsedId)}$ext"
     } else {
         when (mode) {
+            OutputMode.SMART_ALL -> "$parsedId (فیلم + PDF + صوت)"
             OutputMode.VIDEO -> "${parsedId}_${quality.name.lowercase()}.mp4"
             OutputMode.WHITEBOARD_PDF -> "${parsedId}_whiteboard.pdf"
             OutputMode.AUDIO -> "${parsedId}_audio.m4a"

@@ -4,6 +4,8 @@ import ir.vadana.extractor.core.ConnectClient
 import ir.vadana.extractor.core.OutputMode
 import ir.vadana.extractor.core.RecordingParser
 import ir.vadana.extractor.core.SlidesExtractor
+import ir.vadana.extractor.core.SmartDownloadSummary
+import ir.vadana.extractor.core.SmartItemState
 import ir.vadana.extractor.core.TimelineCore
 import ir.vadana.extractor.core.VideoQuality
 import ir.vadana.extractor.core.WhiteboardParser
@@ -14,12 +16,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.SupervisorJob
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -30,13 +32,15 @@ data class DesktopUiState(
     val url: String = "",
     val localZipPath: String? = null,
     val customName: String = "",
-    val mode: OutputMode = OutputMode.VIDEO,
+    val mode: OutputMode = OutputMode.SMART_ALL,
     val quality: VideoQuality = VideoQuality.FHD_1080,
     val outputDir: File = defaultOutputDir(),
     val isRunning: Boolean = false,
     val statusText: String = "لینک ضبط‌شده وادانا را وارد کنید یا فایل ZIP انتخاب کنید",
     val progress: Int = 0,
     val error: String? = null,
+    val smartSummary: SmartDownloadSummary? = null,
+    val lastSessionDir: File? = null,
     val logs: List<String> = emptyList(),
     val outputFiles: List<File> = emptyList(),
     val ffmpegAvailable: Boolean = true,
@@ -158,7 +162,7 @@ class DesktopController {
             rec
         } else null
 
-        if ((st.mode == OutputMode.VIDEO || st.mode == OutputMode.AUDIO) && !DesktopFfmpegRunner.isAvailable()) {
+        if ((st.mode == OutputMode.SMART_ALL || st.mode == OutputMode.VIDEO || st.mode == OutputMode.AUDIO) && !DesktopFfmpegRunner.isAvailable()) {
             _state.update {
                 it.copy(
                     ffmpegAvailable = false,
@@ -179,6 +183,8 @@ class DesktopController {
                 it.copy(
                     isRunning = true,
                     error = null,
+                    smartSummary = null,
+                    lastSessionDir = null,
                     logs = emptyList(),
                     progress = 2,
                     statusText = "آماده‌سازی عملیات..."
@@ -250,6 +256,99 @@ class DesktopController {
                     log("ZIP entries=${entryNames.size}, flv=$flvCount, ftcontent=$ftCount, hasIdx=${"indexstream.xml" in entryNames}")
 
                     when (mode) {
+                        OutputMode.SMART_ALL -> {
+                            // 1) Raw slides / PDFs
+                            var rawSlides = emptyList<File>()
+                            val slidesSkippedOffline = client == null
+                            if (client != null) {
+                                updateProgress("دانلود هوشمند (۱/۴): بررسی فایل‌های PDF خام و اسلایدها...", 22)
+                                rawSlides = runCatching {
+                                    SlidesExtractor.downloadSlides(client, zf, sessionOutDir) { d, tot ->
+                                        log("Smart Raw Slide $d/$tot")
+                                        updateProgress("دانلود هوشمند (۱/۴): دریافت فایل خام $d از $tot...", 23 + (5 * d / tot.coerceAtLeast(1)))
+                                    }
+                                }.onFailure { log("Smart Raw Slides note: ${it.message}") }.getOrDefault(emptyList())
+                            }
+                            val pdfPaths = rawSlides.filter { it.extension.equals("pdf", true) }
+                            log("Smart: rawSlides=${rawSlides.size}, bgPdfs=${pdfPaths.size}")
+
+                            // 2) Standalone audio
+                            updateProgress("دانلود هوشمند (۲/۴): استخراج صوت مستقل کلاس...", 30)
+                            var audioErr: String? = null
+                            val audioFile = try {
+                                TimelineCore.extractAudio(
+                                    DesktopFfmpegRunner,
+                                    zf,
+                                    File(workDir, "smart_audio"),
+                                    File(sessionOutDir, "${baseName}_audio.m4a")
+                                )
+                            } catch (e: Exception) {
+                                audioErr = e.message
+                                log("Smart Audio error: ${e.message}")
+                                null
+                            }
+                            log("Smart: audio=${audioFile?.name ?: "none"}")
+
+                            // 3) Handwritten whiteboard PDF
+                            updateProgress("دانلود هوشمند (۳/۴): ساخت PDF دست‌نویس وایت‌بورد...", 38)
+                            var wbErr: String? = null
+                            val wbFile = try {
+                                DesktopWhiteboardEngine.makePdf(
+                                    zf = zf,
+                                    outPdf = File(sessionOutDir, "${baseName}_whiteboard.pdf"),
+                                    pdfPaths = pdfPaths
+                                )
+                            } catch (e: Exception) {
+                                wbErr = e.message
+                                log("Smart Whiteboard error: ${e.message}")
+                                null
+                            }
+                            log("Smart: whiteboardPdf=${wbFile?.name ?: "none"}")
+
+                            // 4) Full synced video
+                            updateProgress("دانلود هوشمند (۴/۴): ساخت فیلم کامل کلاس...", 46)
+                            var videoErr: String? = null
+                            var lastLoggedPct = -1
+                            val videoFile = try {
+                                DesktopVideoEngine.makeFullVideo(
+                                    zf = zf,
+                                    workDir = File(workDir, "smart_video"),
+                                    outFile = File(sessionOutDir, "${baseName}_video.mp4"),
+                                    pdfPaths = pdfPaths,
+                                    quality = quality,
+                                    maxFps = 1f
+                                ) { msg, rawPct ->
+                                    val mapped = (46 + ((rawPct - 25).coerceAtLeast(0) * 53 / 75)).coerceIn(46, 99)
+                                    if (mapped != lastLoggedPct) {
+                                        lastLoggedPct = mapped
+                                        log("[$mapped%] $msg")
+                                    }
+                                    updateProgress("دانلود هوشمند (۴/۴): $msg", mapped)
+                                }
+                            } catch (e: Exception) {
+                                videoErr = e.message
+                                log("Smart Video error: ${e.message}")
+                                null
+                            }
+                            log("Smart: video=${videoFile?.name ?: "none"}")
+
+                            val summary = SmartDownloadSummary.build(
+                                videoFile = videoFile,
+                                videoError = videoErr,
+                                rawSlideFiles = rawSlides,
+                                rawSlidesSkippedOffline = slidesSkippedOffline,
+                                whiteboardPdfFile = wbFile,
+                                whiteboardError = wbErr,
+                                audioFile = audioFile,
+                                audioError = audioErr
+                            )
+                            _state.update { it.copy(smartSummary = summary, lastSessionDir = sessionOutDir) }
+                            if (summary.items.none { it.state == SmartItemState.SAVED }) {
+                                throw RuntimeException(summary.headline)
+                            }
+                            updateProgress(summary.headline, 100)
+                        }
+
                         OutputMode.SLIDES -> {
                             val c = client ?: throw RuntimeException("برای دانلود اسلایدها باید لینک کلاس وارد شود (فایل‌های اسلاید روی سرور هستند).")
                             updateProgress("در حال دانلود اسلایدها و فایل‌ها...", 35)
@@ -261,6 +360,7 @@ class DesktopController {
                             if (saved.isEmpty()) {
                                 throw RuntimeException("هیچ فایل یا اسلاید اشتراک‌گذاری‌شده‌ای در این کلاس پیدا نشد.")
                             }
+                            _state.update { it.copy(lastSessionDir = sessionOutDir) }
                             updateProgress("${saved.size} فایل با موفقیت ذخیره شد!", 100)
                         }
 
@@ -270,6 +370,7 @@ class DesktopController {
                             val result = TimelineCore.extractAudio(DesktopFfmpegRunner, zf, File(workDir, "audio"), outFile)
                                 ?: throw RuntimeException("هیچ فایل صوتی قابل استخراجی در این کلاس پیدا نشد.")
                             log("Audio saved: ${result.absolutePath}")
+                            _state.update { it.copy(lastSessionDir = sessionOutDir) }
                             updateProgress("فایل صوتی آماده شد!", 100)
                         }
 
@@ -287,6 +388,7 @@ class DesktopController {
                             val result = DesktopWhiteboardEngine.makePdf(zf, outFile, pdfPaths = pdfs)
                                 ?: throw RuntimeException("هیچ صفحه وایت‌بوردی در این کلاس پیدا نشد.")
                             log("Whiteboard PDF saved: ${result.absolutePath}")
+                            _state.update { it.copy(lastSessionDir = sessionOutDir) }
                             updateProgress("PDF وایت‌بورد آماده شد!", 100)
                         }
 
@@ -318,6 +420,7 @@ class DesktopController {
                                 updateProgress(msg, pct)
                             } ?: throw RuntimeException("محتوای تصویری یا صوتی برای ساخت ویدیو در این کلاس پیدا نشد.")
                             log("Video saved: ${result.absolutePath} (${String.format(Locale.US, "%.1f", result.length() / (1024.0 * 1024.0))} MB)")
+                            _state.update { it.copy(lastSessionDir = sessionOutDir) }
                             updateProgress("ویدیوی کلاس با موفقیت ساخته شد!", 100)
                         }
                     }

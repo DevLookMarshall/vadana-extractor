@@ -1,5 +1,7 @@
 package ir.vadana.extractor.core
 
+import java.io.File
+import java.util.Locale
 import java.util.zip.ZipFile
 import kotlin.math.max
 
@@ -10,10 +12,143 @@ enum class VideoQuality(val label: String, val width: Int, val height: Int) {
 }
 
 enum class OutputMode(val title: String, val subtitle: String) {
+    SMART_ALL("دانلود هوشمند", "فیلم کامل + PDF خام + PDF دست‌نویس + صوت کلاس"),
     VIDEO("ویدیوی کامل (MP4)", "وایت‌بورد + اسکرین‌شیر + صدای سینک‌شده"),
     WHITEBOARD_PDF("وایت‌بورد (PDF)", "همه صفحات تخته و یادداشت‌های استاد"),
     SLIDES("اسلایدها و فایل‌ها", "فایل‌های PDF و جزوه‌های اشتراک‌گذاری‌شده"),
     AUDIO("فقط صدا (M4A)", "خروجی صوتی کلاس بدون تصویر")
+}
+
+enum class SmartItemState {
+    SAVED,
+    NOT_AVAILABLE,
+    SKIPPED_OFFLINE,
+    FAILED
+}
+
+data class SmartItemResult(
+    val label: String,
+    val state: SmartItemState,
+    val detail: String,
+    val files: List<File> = emptyList()
+)
+
+data class SmartDownloadSummary(
+    val headline: String,
+    val items: List<SmartItemResult>
+) {
+    companion object {
+        private fun fmtSize(bytes: Long): String = when {
+            bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+            bytes >= 1024L -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+            else -> "$bytes B"
+        }
+
+        fun build(
+            videoFile: File?,
+            videoError: String? = null,
+            rawSlideFiles: List<File>,
+            rawSlidesSkippedOffline: Boolean = false,
+            whiteboardPdfFile: File?,
+            whiteboardError: String? = null,
+            audioFile: File?,
+            audioError: String? = null
+        ): SmartDownloadSummary {
+            val videoItem = when {
+                videoFile != null && videoFile.exists() -> SmartItemResult(
+                    label = "فیلم کامل کلاس (MP4)",
+                    state = SmartItemState.SAVED,
+                    detail = "${videoFile.name} (${fmtSize(videoFile.length())})",
+                    files = listOf(videoFile)
+                )
+                videoError != null -> SmartItemResult(
+                    label = "فیلم کامل کلاس (MP4)",
+                    state = SmartItemState.FAILED,
+                    detail = videoError
+                )
+                else -> SmartItemResult(
+                    label = "فیلم کامل کلاس (MP4)",
+                    state = SmartItemState.NOT_AVAILABLE,
+                    detail = if (audioFile != null) "محتوای تصویری/تخته نداشت — فقط صوت موجود بود" else "محتوای تصویری برای ساخت فیلم یافت نشد"
+                )
+            }
+
+            val slidesItem = when {
+                rawSlidesSkippedOffline -> SmartItemResult(
+                    label = "فایل PDF خام و اسلایدها",
+                    state = SmartItemState.SKIPPED_OFFLINE,
+                    detail = "در حالت فایل ZIP آفلاین، فایل‌های خام سرور در دسترس نیستند"
+                )
+                rawSlideFiles.isNotEmpty() -> SmartItemResult(
+                    label = "فایل PDF خام و اسلایدها",
+                    state = SmartItemState.SAVED,
+                    detail = "${rawSlideFiles.size} فایل ذخیره شد (${fmtSize(rawSlideFiles.sumOf { it.length() })})",
+                    files = rawSlideFiles
+                )
+                else -> SmartItemResult(
+                    label = "فایل PDF خام و اسلایدها",
+                    state = SmartItemState.NOT_AVAILABLE,
+                    detail = "در این کلاس هیچ PDF خام یا اسلایدی اشتراک‌گذاری نشده بود"
+                )
+            }
+
+            val wbItem = when {
+                whiteboardPdfFile != null && whiteboardPdfFile.exists() -> SmartItemResult(
+                    label = "PDF دست‌نویس وایت‌بورد",
+                    state = SmartItemState.SAVED,
+                    detail = "${whiteboardPdfFile.name} (${fmtSize(whiteboardPdfFile.length())})",
+                    files = listOf(whiteboardPdfFile)
+                )
+                whiteboardError != null -> SmartItemResult(
+                    label = "PDF دست‌نویس وایت‌بورد",
+                    state = SmartItemState.FAILED,
+                    detail = whiteboardError
+                )
+                else -> SmartItemResult(
+                    label = "PDF دست‌نویس وایت‌بورد",
+                    state = SmartItemState.NOT_AVAILABLE,
+                    detail = "تخته یا یادداشت دست‌نویس در این کلاس ثبت نشده بود"
+                )
+            }
+
+            val audioItem = when {
+                audioFile != null && audioFile.exists() -> SmartItemResult(
+                    label = "صوت مستقل کلاس (M4A)",
+                    state = SmartItemState.SAVED,
+                    detail = "${audioFile.name} (${fmtSize(audioFile.length())})",
+                    files = listOf(audioFile)
+                )
+                audioError != null -> SmartItemResult(
+                    label = "صوت مستقل کلاس (M4A)",
+                    state = SmartItemState.FAILED,
+                    detail = audioError
+                )
+                else -> SmartItemResult(
+                    label = "صوت مستقل کلاس (M4A)",
+                    state = SmartItemState.NOT_AVAILABLE,
+                    detail = "جریان صوتی قابل استخراجی در این کلاس نبود"
+                )
+            }
+
+            val items = listOf(videoItem, slidesItem, wbItem, audioItem)
+            val savedCount = items.count { it.state == SmartItemState.SAVED }
+            val hasVideo = videoItem.state == SmartItemState.SAVED
+            val hasAudio = audioItem.state == SmartItemState.SAVED
+            val hasSlides = slidesItem.state == SmartItemState.SAVED
+            val hasWb = wbItem.state == SmartItemState.SAVED
+
+            val headline = when {
+                savedCount == 4 -> "همه ۴ مورد (فیلم، PDF خام، PDF دست‌نویس و صوت) با موفقیت استخراج شدند."
+                savedCount == 0 -> "هیچ محتوای قابل استخراجی در این کلاس پیدا نشد."
+                !hasVideo && hasAudio && !hasSlides && !hasWb -> "در این کلاس فقط صوت ضبط شده بود (فیلم و PDF نداشت)."
+                hasVideo && !hasAudio -> "فقط محتوای تصویری/تخته در این کلاس بود (صوت نداشت)."
+                hasVideo && hasAudio && !hasSlides -> "فیلم و صوت کلاس آماده شد؛ فایل PDF خام در این کلاس وجود نداشت."
+                else -> "$savedCount مورد از ۴ مورد موجود در این کلاس با موفقیت استخراج شد."
+            }
+
+            return SmartDownloadSummary(headline = headline, items = items)
+        }
+    }
 }
 
 data class PageKey(
