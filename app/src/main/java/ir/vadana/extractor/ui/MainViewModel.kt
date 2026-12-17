@@ -5,6 +5,7 @@ import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ir.vadana.extractor.core.ConnectClient
+import ir.vadana.extractor.core.OutputMode
 import ir.vadana.extractor.core.RecordingParser
 import ir.vadana.extractor.core.SlidesExtractor
 import ir.vadana.extractor.core.TimelineAndAudio
@@ -21,13 +22,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.zip.ZipFile
-
-enum class OutputMode(val title: String, val subtitle: String) {
-    VIDEO("ویدیوی کامل (MP4)", "وایت‌بورد + اسکرین‌شیر + صدای سینک‌شده"),
-    WHITEBOARD_PDF("وایت‌بورد (PDF)", "همه صفحات تخته و یادداشت‌های استاد"),
-    SLIDES("اسلایدها و فایل‌ها", "فایل‌های PDF و جزوه‌های اشتراک‌گذاری‌شده"),
-    AUDIO("فقط صدا (M4A)", "خروجی صوتی کلاس بدون تصویر")
-}
 
 data class UiState(
     val url: String = "",

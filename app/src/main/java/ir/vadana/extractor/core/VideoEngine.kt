@@ -15,12 +15,6 @@ import java.util.zip.ZipFile
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-enum class VideoQuality(val label: String, val width: Int, val height: Int) {
-    HD_720("720p (سریع)", 1280, 720),
-    FHD_1080("1080p (پیشنهادی)", 1920, 1080),
-    QHD_1440("1440p (کیفیت بالا)", 2560, 1440)
-}
-
 object VideoEngine {
     private fun saveFrame(bmp: Bitmap, dest: File) {
         dest.parentFile?.mkdirs()
@@ -146,18 +140,19 @@ object VideoEngine {
 
         fun applyEvent(ev: WhiteboardEvent) {
             val st = ensure(ev.pageKey)
-            if (ev.shape == null) {
+            val shape = ev.shape
+            if (shape == null) {
                 if (st.shapes.remove(ev.sid) != null) {
                     st.dirty = true
                 }
             } else {
                 val existed = st.shapes.containsKey(ev.sid)
-                st.shapes[ev.sid] = ev.shape
+                st.shapes[ev.sid] = shape
                 if (existed) {
                     // Existing shape moved/resized/updated -> mark dirty so old position is erased before emit
                     st.dirty = true
                 } else if (!st.dirty) {
-                    WhiteboardEngine.drawShape(st.canvas, ev.shape, st.scaleX, st.scaleY, st.w, st.h)
+                    WhiteboardEngine.drawShape(st.canvas, shape, st.scaleX, st.scaleY, st.w, st.h)
                 }
             }
         }
