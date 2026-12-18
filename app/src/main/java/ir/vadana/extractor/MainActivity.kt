@@ -18,6 +18,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -88,9 +91,8 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -102,6 +104,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,11 +114,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.vadana.extractor.core.OutputMode
@@ -140,87 +146,122 @@ class MainActivity : ComponentActivity() {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent {
-            VadanaMaterialYouTheme {
+            val systemDark = isSystemInDarkTheme()
+            var darkTheme by rememberSaveable { mutableStateOf(systemDark) }
+            VadanaProMaxTheme(darkTheme = darkTheme) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    VadanaAppScreen()
+                    VadanaAppScreen(
+                        darkTheme = darkTheme,
+                        onToggleTheme = { darkTheme = !darkTheme }
+                    )
                 }
             }
         }
     }
 }
 
+private val VazirmatnAndroidFamily = FontFamily(
+    Font(R.font.vazirmatn_regular, FontWeight.Normal),
+    Font(R.font.vazirmatn_medium, FontWeight.Medium),
+    Font(R.font.vazirmatn_semibold, FontWeight.SemiBold),
+    Font(R.font.vazirmatn_bold, FontWeight.Bold)
+)
+
+private val VadanaAndroidTypography = Typography(
+    headlineSmall = TextStyle(fontFamily = VazirmatnAndroidFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 32.sp),
+    titleLarge = TextStyle(fontFamily = VazirmatnAndroidFamily, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 28.sp),
+    titleMedium = TextStyle(fontFamily = VazirmatnAndroidFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 24.sp),
+    titleSmall = TextStyle(fontFamily = VazirmatnAndroidFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
+    bodyLarge = TextStyle(fontFamily = VazirmatnAndroidFamily, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontFamily = VazirmatnAndroidFamily, fontWeight = FontWeight.Normal, fontSize = 13.5.sp, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontFamily = VazirmatnAndroidFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 19.sp),
+    labelLarge = TextStyle(fontFamily = VazirmatnAndroidFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, lineHeight = 18.sp),
+    labelMedium = TextStyle(fontFamily = VazirmatnAndroidFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
+    labelSmall = TextStyle(fontFamily = VazirmatnAndroidFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 15.sp)
+)
+
 @Composable
-private fun VadanaMaterialYouTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+private fun VadanaProMaxTheme(
+    darkTheme: Boolean,
     content: @Composable () -> Unit
 ) {
-    val context = LocalContext.current
-    val colorScheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && darkTheme -> dynamicDarkColorScheme(context)
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !darkTheme -> dynamicLightColorScheme(context)
-        darkTheme -> darkColorScheme(
-            primary = Color(0xFF8CD0FF),
-            onPrimary = Color(0xFF00344E),
-            primaryContainer = Color(0xFF004B6F),
-            onPrimaryContainer = Color(0xFFC9E6FF),
-            secondary = Color(0xFFB8C8DF),
-            onSecondary = Color(0xFF223244),
-            secondaryContainer = Color(0xFF39485B),
-            onSecondaryContainer = Color(0xFFD4E4FB),
-            tertiary = Color(0xFFD2BFFA),
-            background = Color(0xFF0E1319),
-            onBackground = Color(0xFFE3E9F0),
-            surface = Color(0xFF0E1319),
-            onSurface = Color(0xFFE3E9F0),
-            surfaceVariant = Color(0xFF1C242F),
-            onSurfaceVariant = Color(0xFFA9B6C8),
-            surfaceContainerLowest = Color(0xFF0A0E13),
-            surfaceContainerLow = Color(0xFF141B23),
-            surfaceContainer = Color(0xFF19212B),
-            surfaceContainerHigh = Color(0xFF222C39),
-            surfaceContainerHighest = Color(0xFF2C3747),
-            outlineVariant = Color(0xFF334052),
-            error = Color(0xFFFFB4AB),
-            errorContainer = Color(0xFF5C1515),
-            onErrorContainer = Color(0xFFFFDAD6)
+    // ui-ux-pro-max Design System: Flat Design — Teal Focus + Action Orange
+    val colorScheme = if (darkTheme) {
+        darkColorScheme(
+            primary = Color(0xFF2DD4BF),
+            onPrimary = Color(0xFF042F2E),
+            primaryContainer = Color(0xFF123638),
+            onPrimaryContainer = Color(0xFF99F6E4),
+            secondary = Color(0xFF14B8A6),
+            onSecondary = Color(0xFF042F2E),
+            secondaryContainer = Color(0xFF183034),
+            onSecondaryContainer = Color(0xFFCCFBF1),
+            tertiary = Color(0xFFEA580C),
+            onTertiary = Color(0xFFFFFFFF),
+            background = Color(0xFF0B1315),
+            onBackground = Color(0xFFF0FDFA),
+            surface = Color(0xFF0B1315),
+            onSurface = Color(0xFFF0FDFA),
+            surfaceVariant = Color(0xFF15262A),
+            onSurfaceVariant = Color(0xFF99B8BD),
+            surfaceContainerLowest = Color(0xFF081012),
+            surfaceContainerLow = Color(0xFF122125),
+            surfaceContainer = Color(0xFF17292E),
+            surfaceContainerHigh = Color(0xFF1D3238),
+            surfaceContainerHighest = Color(0xFF233B42),
+            outlineVariant = Color(0xFF233D44),
+            error = Color(0xFFF87171),
+            errorContainer = Color(0xFF3C1C1E),
+            onErrorContainer = Color(0xFFFEE2E2)
         )
-        else -> lightColorScheme(
-            primary = Color(0xFF006398),
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF0D9488),
             onPrimary = Color(0xFFFFFFFF),
-            primaryContainer = Color(0xFFCDE5FF),
-            onPrimaryContainer = Color(0xFF001D32),
-            secondary = Color(0xFF51606F),
+            primaryContainer = Color(0xFFCCFBF1),
+            onPrimaryContainer = Color(0xFF134E4A),
+            secondary = Color(0xFF14B8A6),
             onSecondary = Color(0xFFFFFFFF),
-            secondaryContainer = Color(0xFFD5E4F7),
-            onSecondaryContainer = Color(0xFF0E1D2A),
-            background = Color(0xFFF7F9FC),
-            onBackground = Color(0xFF181C20),
-            surface = Color(0xFFF7F9FC),
-            onSurface = Color(0xFF181C20),
-            surfaceVariant = Color(0xFFDFE3EB),
-            onSurfaceVariant = Color(0xFF42474E),
+            secondaryContainer = Color(0xFFE6F7F4),
+            onSecondaryContainer = Color(0xFF134E4A),
+            tertiary = Color(0xFFEA580C),
+            onTertiary = Color(0xFFFFFFFF),
+            background = Color(0xFFF0FDFA),
+            onBackground = Color(0xFF134E4A),
+            surface = Color(0xFFF0FDFA),
+            onSurface = Color(0xFF134E4A),
+            surfaceVariant = Color(0xFFE8F1F4),
+            onSurfaceVariant = Color(0xFF475569),
             surfaceContainerLowest = Color(0xFFFFFFFF),
-            surfaceContainerLow = Color(0xFFF1F4F9),
-            surfaceContainer = Color(0xFFEBEEF4),
-            surfaceContainerHigh = Color(0xFFE5E8EE),
-            surfaceContainerHighest = Color(0xFFDFE3E9),
-            outlineVariant = Color(0xFFC2C7CF),
-            error = Color(0xFFBA1A1A),
-            errorContainer = Color(0xFFFFDAD6),
-            onErrorContainer = Color(0xFF410002)
+            surfaceContainerLow = Color(0xFFFFFFFF),
+            surfaceContainer = Color(0xFFE8F1F4),
+            surfaceContainerHigh = Color(0xFFE2EFF2),
+            surfaceContainerHighest = Color(0xFFD5E8EC),
+            outlineVariant = Color(0xFF99F6E4),
+            error = Color(0xFFDC2626),
+            errorContainer = Color(0xFFFEE2E2),
+            onErrorContainer = Color(0xFF7F1D1D)
         )
     }
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = VadanaAndroidTypography,
+        content = content
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
+fun VadanaAppScreen(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    onToggleTheme: () -> Unit = {},
+    vm: MainViewModel = viewModel()
+) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var logsExpanded by remember { mutableStateOf(false) }
+    var logsExpanded by rememberSaveable { mutableStateOf(false) }
 
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
@@ -248,35 +289,72 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                 .fillMaxSize()
                 .padding(padding),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Clean Header (no decorative version badge)
+            // Flat Design Header with Brand Icon + Theme Toggle
             item {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "Vadana Extractor",
-                        style = ty.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = cs.onBackground
-                    )
-                    Text(
-                        text = "استخراج ویدیو، وایت‌بورد PDF و جزوه‌های وادانا",
-                        style = ty.bodyMedium,
-                        color = cs.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(cs.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Movie,
+                                contentDescription = null,
+                                tint = cs.onPrimary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "استخراج‌گر وادانا",
+                                style = ty.titleLarge,
+                                color = cs.onBackground
+                            )
+                            Text(
+                                text = "ویدیو، PDF دست‌نویس، اسلاید و صوت کلاس",
+                                style = ty.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = onToggleTheme,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = cs.surfaceContainer,
+                            contentColor = cs.primary
+                        ),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = "تغییر تم روشن و تاریک"
+                        )
+                    }
                 }
             }
 
-            // Link Input Surface
+            // Link Input Surface (Flat Design + 1dp Crisp Border)
             item {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = cs.surfaceContainerLow,
+                    border = BorderStroke(1.dp, cs.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -313,7 +391,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                             },
                             singleLine = true,
                             enabled = !state.isRunning,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(12.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = cs.primary,
                                 unfocusedBorderColor = cs.outlineVariant,
@@ -347,7 +425,7 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                                     }
                                 },
                                 enabled = !state.isRunning,
-                                shape = CircleShape,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f).height(48.dp)
                             ) {
                                 Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -358,12 +436,23 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
                             if (!state.isRunning) {
                                 Button(
                                     onClick = vm::openNameSheetIfValid,
-                                    shape = CircleShape,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = cs.tertiary,
+                                        contentColor = cs.onTertiary
+                                    ),
                                     modifier = Modifier.weight(1.2f).height(48.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        imageVector = if (state.mode == OutputMode.SMART_ALL) Icons.Rounded.AutoAwesome else Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                     Spacer(Modifier.width(6.dp))
-                                    Text("ادامه و شروع", style = ty.labelLarge)
+                                    Text(
+                                        text = if (state.mode == OutputMode.SMART_ALL) "شروع هوشمند" else "ادامه و شروع",
+                                        style = ty.labelLarge
+                                    )
                                 }
                             }
                         }
@@ -374,8 +463,9 @@ fun VadanaAppScreen(vm: MainViewModel = viewModel()) {
             // Output Mode Selector + Quality Segmented Pill
             item {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = cs.surfaceContainerLow,
+                    border = BorderStroke(1.dp, cs.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(

@@ -3,6 +3,7 @@ package ir.vadana.extractor.desktop
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -75,6 +76,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -91,9 +93,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -119,74 +125,98 @@ import javax.swing.JFileChooser
 import javax.swing.UIManager
 import javax.swing.filechooser.FileNameExtensionFilter
 
-// Windows 11 Fluent 2 Design Tokens
-private data class FluentPalette(
-    val micaBase: Color,
-    val layerBg: Color,
+// ui-ux-pro-max Design System: Flat Design — Teal Focus + Action Orange + Vazirmatn
+private val VazirmatnFamily = FontFamily(
+    Font(resource = "fonts/vazirmatn_regular.ttf", weight = FontWeight.Normal),
+    Font(resource = "fonts/vazirmatn_medium.ttf", weight = FontWeight.Medium),
+    Font(resource = "fonts/vazirmatn_semibold.ttf", weight = FontWeight.SemiBold),
+    Font(resource = "fonts/vazirmatn_bold.ttf", weight = FontWeight.Bold)
+)
+
+private val VadanaDesktopTypography = Typography(
+    headlineSmall = TextStyle(fontFamily = VazirmatnFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 32.sp),
+    titleMedium = TextStyle(fontFamily = VazirmatnFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 22.sp),
+    titleSmall = TextStyle(fontFamily = VazirmatnFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, lineHeight = 20.sp),
+    bodyMedium = TextStyle(fontFamily = VazirmatnFamily, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = VazirmatnFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 19.sp),
+    labelLarge = TextStyle(fontFamily = VazirmatnFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp),
+    labelMedium = TextStyle(fontFamily = VazirmatnFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
+    labelSmall = TextStyle(fontFamily = VazirmatnFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 15.sp)
+)
+
+private data class ProMaxPalette(
+    val sidebarBg: Color,
+    val canvasBg: Color,
     val cardFill: Color,
-    val cardFillAlt: Color,
-    val controlFill: Color,
-    val strokeHairline: Color,
-    val strokeStrong: Color,
-    val accent: Color,
-    val onAccent: Color,
-    val accentTint: Color,
-    val textPrimary: Color,
-    val textSecondary: Color,
-    val textTertiary: Color,
+    val cardMuted: Color,
+    val inputFill: Color,
+    val border: Color,
+    val borderAccent: Color,
+    val primary: Color,
+    val onPrimary: Color,
+    val primaryTint: Color,
+    val cta: Color,
+    val onCta: Color,
+    val foreground: Color,
+    val mutedForeground: Color,
+    val tertiaryForeground: Color,
     val success: Color,
     val successBg: Color,
     val infoBg: Color,
     val warning: Color,
     val warningBg: Color,
-    val error: Color,
-    val errorBg: Color
+    val destructive: Color,
+    val destructiveBg: Color
 )
 
-private val DarkFluent = FluentPalette(
-    micaBase = Color(0xFF1C1C1C),
-    layerBg = Color(0xFF242424),
-    cardFill = Color(0xFF2B2B2B),
-    cardFillAlt = Color(0xFF323232),
-    controlFill = Color(0xFF343434),
-    strokeHairline = Color(0x18FFFFFF),
-    strokeStrong = Color(0x2AFFFFFF),
-    accent = Color(0xFF60CDFF),
-    onAccent = Color(0xFF001E2E),
-    accentTint = Color(0x1A60CDFF),
-    textPrimary = Color(0xFFFFFFFF),
-    textSecondary = Color(0xFFC8C8C8),
-    textTertiary = Color(0xFF969696),
-    success = Color(0xFF6CCB5F),
-    successBg = Color(0xFF1F331E),
-    infoBg = Color(0xFF1B2B38),
-    warning = Color(0xFFFCE100),
-    warningBg = Color(0xFF3A341A),
-    error = Color(0xFFFF99A4),
-    errorBg = Color(0xFF422526)
-)
-
-private val LightFluent = FluentPalette(
-    micaBase = Color(0xFFF3F3F3),
-    layerBg = Color(0xFFF9F9F9),
+private val LightProMax = ProMaxPalette(
+    sidebarBg = Color(0xFFE6F7F4),
+    canvasBg = Color(0xFFF0FDFA),
     cardFill = Color(0xFFFFFFFF),
-    cardFillAlt = Color(0xFFF6F6F6),
-    controlFill = Color(0xFFFFFFFF),
-    strokeHairline = Color(0x14000000),
-    strokeStrong = Color(0x24000000),
-    accent = Color(0xFF0067C0),
-    onAccent = Color(0xFFFFFFFF),
-    accentTint = Color(0x140067C0),
-    textPrimary = Color(0xFF1A1A1A),
-    textSecondary = Color(0xFF5D5D5D),
-    textTertiary = Color(0xFF8A8A8A),
-    success = Color(0xFF0F7B0F),
-    successBg = Color(0xFFDFF6DD),
-    infoBg = Color(0xFFEBF4FC),
-    warning = Color(0xFF9D5D00),
-    warningBg = Color(0xFFFFF4CE),
-    error = Color(0xFFC42B1C),
-    errorBg = Color(0xFFFDE7E9)
+    cardMuted = Color(0xFFE8F1F4),
+    inputFill = Color(0xFFFFFFFF),
+    border = Color(0xFFCCFBF1),
+    borderAccent = Color(0xFF0D9488),
+    primary = Color(0xFF0D9488),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryTint = Color(0x170D9488),
+    cta = Color(0xFFEA580C),
+    onCta = Color(0xFFFFFFFF),
+    foreground = Color(0xFF134E4A),
+    mutedForeground = Color(0xFF475569),
+    tertiaryForeground = Color(0xFF64748B),
+    success = Color(0xFF0F766E),
+    successBg = Color(0xFFCCFBF1),
+    infoBg = Color(0xFFE6F7F4),
+    warning = Color(0xFFB45309),
+    warningBg = Color(0xFFFEF3C7),
+    destructive = Color(0xFFDC2626),
+    destructiveBg = Color(0xFFFEE2E2)
+)
+
+private val DarkProMax = ProMaxPalette(
+    sidebarBg = Color(0xFF091214),
+    canvasBg = Color(0xFF0F1C1F),
+    cardFill = Color(0xFF15262A),
+    cardMuted = Color(0xFF1C3238),
+    inputFill = Color(0xFF101F23),
+    border = Color(0xFF233D44),
+    borderAccent = Color(0xFF2DD4BF),
+    primary = Color(0xFF2DD4BF),
+    onPrimary = Color(0xFF042F2E),
+    primaryTint = Color(0x1E2DD4BF),
+    cta = Color(0xFFEA580C),
+    onCta = Color(0xFFFFFFFF),
+    foreground = Color(0xFFF0FDFA),
+    mutedForeground = Color(0xFF99B8BD),
+    tertiaryForeground = Color(0xFF72959B),
+    success = Color(0xFF34D399),
+    successBg = Color(0xFF12332C),
+    infoBg = Color(0xFF122C31),
+    warning = Color(0xFFFBBF24),
+    warningBg = Color(0xFF362A14),
+    destructive = Color(0xFFF87171),
+    destructiveBg = Color(0xFF3C1C1E)
 )
 
 private enum class NavPage(val title: String, val icon: ImageVector) {
@@ -199,55 +229,53 @@ fun main() = application {
     runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
     val controller = remember { DesktopController() }
     val state by controller.state.collectAsState()
-    val windowState = rememberWindowState(size = DpSize(1100.dp, 760.dp))
+    val windowState = rememberWindowState(size = DpSize(1120.dp, 760.dp))
 
     Window(
         onCloseRequest = ::exitApplication,
         title = "استخراج‌گر وادانا — Vadana Extractor",
         state = windowState
     ) {
-        val fluent = if (state.darkTheme) DarkFluent else LightFluent
+        val tokens = if (state.darkTheme) DarkProMax else LightProMax
         val m3Scheme = if (state.darkTheme) {
             darkColorScheme(
-                primary = fluent.accent,
-                onPrimary = fluent.onAccent,
-                background = fluent.micaBase,
-                surface = fluent.cardFill,
-                onBackground = fluent.textPrimary,
-                onSurface = fluent.textPrimary,
-                onSurfaceVariant = fluent.textSecondary,
-                outline = fluent.strokeStrong,
-                outlineVariant = fluent.strokeHairline,
-                error = fluent.error
+                primary = tokens.primary,
+                onPrimary = tokens.onPrimary,
+                background = tokens.canvasBg,
+                surface = tokens.cardFill,
+                onBackground = tokens.foreground,
+                onSurface = tokens.foreground,
+                onSurfaceVariant = tokens.mutedForeground,
+                outline = tokens.border,
+                error = tokens.destructive
             )
         } else {
             lightColorScheme(
-                primary = fluent.accent,
-                onPrimary = fluent.onAccent,
-                background = fluent.micaBase,
-                surface = fluent.cardFill,
-                onBackground = fluent.textPrimary,
-                onSurface = fluent.textPrimary,
-                onSurfaceVariant = fluent.textSecondary,
-                outline = fluent.strokeStrong,
-                outlineVariant = fluent.strokeHairline,
-                error = fluent.error
+                primary = tokens.primary,
+                onPrimary = tokens.onPrimary,
+                background = tokens.canvasBg,
+                surface = tokens.cardFill,
+                onBackground = tokens.foreground,
+                onSurface = tokens.foreground,
+                onSurfaceVariant = tokens.mutedForeground,
+                outline = tokens.border,
+                error = tokens.destructive
             )
         }
 
-        MaterialTheme(colorScheme = m3Scheme) {
+        MaterialTheme(colorScheme = m3Scheme, typography = VadanaDesktopTypography) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                FluentDesktopShell(controller = controller, state = state, fluent = fluent)
+                ProMaxDesktopShell(controller = controller, state = state, t = tokens)
             }
         }
     }
 }
 
 @Composable
-private fun FluentDesktopShell(
+private fun ProMaxDesktopShell(
     controller: DesktopController,
     state: DesktopUiState,
-    fluent: FluentPalette
+    t: ProMaxPalette
 ) {
     var activePage by remember { mutableStateOf(NavPage.EXTRACTOR) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -257,61 +285,56 @@ private fun FluentDesktopShell(
         scope.launch { snackbarHostState.showSnackbar(msg) }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(fluent.micaBase)
-    ) {
+    Box(modifier = Modifier.fillMaxSize().background(t.canvasBg)) {
         Row(modifier = Modifier.fillMaxSize()) {
-            // WinUI 3 NavigationView Pane (RTL Start = Right)
+            // Flat Design Navigation Sidebar (RTL Right)
             Column(
                 modifier = Modifier
-                    .width(228.dp)
+                    .width(236.dp)
                     .fillMaxHeight()
-                    .background(fluent.micaBase)
-                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                    .background(t.sidebarBg)
+                    .padding(horizontal = 14.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // Brand Identity
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Brand Lockup
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(fluent.accentTint)
-                                .border(1.dp, fluent.accent.copy(alpha = 0.35f), RoundedCornerShape(8.dp)),
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(t.primary),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Movie,
                                 contentDescription = null,
-                                tint = fluent.accent,
-                                modifier = Modifier.size(20.dp)
+                                tint = t.onPrimary,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                         Column {
                             Text(
                                 text = "استخراج‌گر وادانا",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = fluent.textPrimary
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = t.foreground
                             )
                             Text(
-                                text = "نسخه ۱.۶.۰ • ویندوز",
-                                fontSize = 11.sp,
-                                color = fluent.textTertiary
+                                text = "نسخه ۱.۷.۰ • دسکتاپ",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = t.tertiaryForeground
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(14.dp))
 
                     NavPage.entries.forEach { page ->
                         val selected = activePage == page
@@ -320,29 +343,29 @@ private fun FluentDesktopShell(
                             NavPage.LOGS -> if (!state.ffmpegAvailable) "!" else null
                             NavPage.EXTRACTOR -> if (state.isRunning) "${state.progress}%" else null
                         }
-                        FluentNavItem(
+                        SidebarNavItem(
                             title = page.title,
                             icon = page.icon,
                             selected = selected,
                             badge = badge,
                             badgeIsError = page == NavPage.LOGS && !state.ffmpegAvailable,
-                            fluent = fluent,
+                            t = t,
                             onClick = { activePage = page }
                         )
                     }
                 }
 
-                // Footer items
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HorizontalDivider(color = fluent.strokeHairline)
-                    Spacer(Modifier.height(2.dp))
+                // Footer controls
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider(color = t.border)
 
-                    // FFmpeg status mini pill
+                    // FFmpeg status indicator
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (state.ffmpegAvailable) t.primaryTint else t.destructiveBg)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -350,65 +373,61 @@ private fun FluentDesktopShell(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(if (state.ffmpegAvailable) fluent.success else fluent.error)
+                                .background(if (state.ffmpegAvailable) t.success else t.destructive)
                         )
                         Text(
                             text = if (state.ffmpegAvailable) "موتور FFmpeg آماده است" else "FFmpeg یافت نشد",
-                            fontSize = 11.5.sp,
-                            color = fluent.textSecondary
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.ffmpegAvailable) t.foreground else t.destructive
                         )
                     }
 
-                    FluentFooterAction(
+                    SidebarFooterButton(
                         title = "باز کردن پوشه خروجی",
                         icon = Icons.Rounded.FolderOpen,
-                        fluent = fluent,
+                        t = t,
                         onClick = { openInSystem(state.outputDir) }
                     )
 
-                    FluentFooterAction(
-                        title = if (state.darkTheme) "تم روشن ویندوز" else "تم تاریک ویندوز",
+                    SidebarFooterButton(
+                        title = if (state.darkTheme) "تغییر به حالت روشن" else "تغییر به حالت تاریک",
                         icon = if (state.darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                        fluent = fluent,
+                        t = t,
                         onClick = { controller.toggleTheme() }
                     )
                 }
             }
 
-            // Main WinUI 3 Content Layer (elevated rounded canvas)
+            // Crisp 1dp Flat Vertical Divider
+            Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(t.border))
+
+            // Main Content Canvas
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(topStart = 12.dp))
-                    .background(fluent.layerBg)
-                    .border(
-                        width = 1.dp,
-                        color = fluent.strokeHairline,
-                        shape = RoundedCornerShape(topStart = 12.dp)
-                    )
+                    .background(t.canvasBg)
             ) {
                 when (activePage) {
-                    NavPage.EXTRACTOR -> ExtractorPage(
+                    NavPage.EXTRACTOR -> ExtractorWorkspace(
                         controller = controller,
                         state = state,
-                        fluent = fluent,
+                        t = t,
                         onToast = ::toast,
                         onOpenLibrary = { activePage = NavPage.LIBRARY }
                     )
 
-                    NavPage.LIBRARY -> LibraryPage(
+                    NavPage.LIBRARY -> LibraryWorkspace(
                         controller = controller,
                         state = state,
-                        fluent = fluent,
+                        t = t,
                         onGoExtract = { activePage = NavPage.EXTRACTOR }
                     )
 
-                    NavPage.LOGS -> DiagnosticsPage(
+                    NavPage.LOGS -> DiagnosticsWorkspace(
                         controller = controller,
                         state = state,
-                        fluent = fluent,
+                        t = t,
                         onToast = ::toast
                     )
                 }
@@ -423,61 +442,69 @@ private fun FluentDesktopShell(
 }
 
 @Composable
-private fun FluentNavItem(
+private fun SidebarNavItem(
     title: String,
     icon: ImageVector,
     selected: Boolean,
     badge: String?,
     badgeIsError: Boolean,
-    fluent: FluentPalette,
+    t: ProMaxPalette,
     onClick: () -> Unit
 ) {
-    val bg by animateColorAsState(if (selected) fluent.cardFill else Color.Transparent)
+    val bg by animateColorAsState(
+        targetValue = if (selected) t.primaryTint else Color.Transparent,
+        animationSpec = tween(160)
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(40.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .height(44.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(bg)
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) t.primary.copy(alpha = 0.35f) else Color.Transparent,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Authentic Windows 11 3dp vertical accent indicator pill
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height(if (selected) 18.dp else 0.dp)
+                .height(if (selected) 20.dp else 0.dp)
                 .clip(CircleShape)
-                .background(if (selected) fluent.accent else Color.Transparent)
+                .background(if (selected) t.primary else Color.Transparent)
         )
         Spacer(Modifier.width(10.dp))
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) fluent.accent else fluent.textSecondary,
-            modifier = Modifier.size(18.dp)
+            tint = if (selected) t.primary else t.mutedForeground,
+            modifier = Modifier.size(19.dp)
         )
         Spacer(Modifier.width(10.dp))
         Text(
             text = title,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) fluent.textPrimary else fluent.textSecondary,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) t.foreground else t.mutedForeground,
             modifier = Modifier.weight(1f)
         )
         if (badge != null) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (badgeIsError) fluent.errorBg else fluent.accentTint)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (badgeIsError) t.destructiveBg else t.primary)
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = badge,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (badgeIsError) fluent.error else fluent.accent
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (badgeIsError) t.destructive else t.onPrimary
                 )
             }
         }
@@ -485,37 +512,40 @@ private fun FluentNavItem(
 }
 
 @Composable
-private fun FluentFooterAction(
+private fun SidebarFooterButton(
     title: String,
     icon: ImageVector,
-    fluent: FluentPalette,
+    t: ProMaxPalette,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(36.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .height(38.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(icon, null, tint = fluent.textSecondary, modifier = Modifier.size(17.dp))
-        Text(title, fontSize = 12.5.sp, color = fluent.textSecondary)
+        Icon(icon, null, tint = t.mutedForeground, modifier = Modifier.size(18.dp))
+        Text(title, style = MaterialTheme.typography.labelMedium, color = t.mutedForeground)
     }
 }
 
 @Composable
-private fun FluentCard(
-    fluent: FluentPalette,
+private fun FlatCard(
+    t: ProMaxPalette,
     modifier: Modifier = Modifier,
+    borderColor: Color = t.border,
     content: @Composable () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = fluent.cardFill,
-        border = BorderStroke(1.dp, fluent.strokeHairline),
+        shape = RoundedCornerShape(10.dp),
+        color = t.cardFill,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 0.dp,
         modifier = modifier
     ) {
         content()
@@ -523,10 +553,45 @@ private fun FluentCard(
 }
 
 @Composable
-private fun ExtractorPage(
+private fun FlatActionChip(
+    text: String,
+    icon: ImageVector?,
+    enabled: Boolean,
+    t: ProMaxPalette,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(t.cardMuted)
+            .border(1.dp, t.border, RoundedCornerShape(7.dp))
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) t.primary else t.tertiaryForeground,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) t.foreground else t.tertiaryForeground
+        )
+    }
+}
+
+@Composable
+private fun ExtractorWorkspace(
     controller: DesktopController,
     state: DesktopUiState,
-    fluent: FluentPalette,
+    t: ProMaxPalette,
     onToast: (String) -> Unit,
     onOpenLibrary: () -> Unit
 ) {
@@ -534,32 +599,31 @@ private fun ExtractorPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 28.dp, vertical = 22.dp),
+            .padding(horizontal = 32.dp, vertical = 24.dp),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
-            modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Page Header
+            // Header
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "استخراج کلاس ضبط‌شده",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = fluent.textPrimary
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = t.foreground
                 )
                 Text(
-                    text = "لینک وادانا یا فایل ZIP ضبط‌شده را وارد کنید تا ویدیو، جزوه‌ها و صدای کلاس به‌صورت خودکار آماده شود.",
-                    fontSize = 13.sp,
-                    color = fluent.textSecondary
+                    text = "لینک وادانا را جای‌گذاری کنید یا فایل ZIP محلی انتخاب کنید تا ویدیو، PDF و صوت کلاس آماده شود.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = t.mutedForeground
                 )
             }
 
-            // Source Input Card
-            FluentCard(fluent = fluent, modifier = Modifier.fillMaxWidth()) {
+            // 1. Source & Output Path Card
+            FlatCard(t = t, modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -568,17 +632,16 @@ private fun ExtractorPage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "منبع کلاس (لینک وادانا یا فایل ZIP)",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = fluent.textPrimary
+                            text = "منبع کلاس",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = t.foreground
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FluentSubtleButton(
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlatActionChip(
                                 text = "جای‌گذاری لینک",
                                 icon = Icons.Rounded.ContentPaste,
                                 enabled = !state.isRunning,
-                                fluent = fluent,
+                                t = t,
                                 onClick = {
                                     val clip = readClipboard()
                                     if (!clip.isNullOrBlank()) {
@@ -587,11 +650,11 @@ private fun ExtractorPage(
                                     }
                                 }
                             )
-                            FluentSubtleButton(
+                            FlatActionChip(
                                 text = "انتخاب فایل ZIP",
                                 icon = Icons.Rounded.FolderZip,
                                 enabled = !state.isRunning,
-                                fluent = fluent,
+                                t = t,
                                 onClick = {
                                     pickZipFile()?.let { controller.onLocalZipSelected(it) }
                                 }
@@ -607,8 +670,8 @@ private fun ExtractorPage(
                         placeholder = {
                             Text(
                                 "https://vadanaXX.iauec.ac.ir/p.../...",
-                                fontSize = 13.sp,
-                                color = fluent.textTertiary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = t.tertiaryForeground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -617,164 +680,156 @@ private fun ExtractorPage(
                             Icon(
                                 imageVector = if (state.localZipPath != null) Icons.Rounded.FolderZip else Icons.Rounded.Link,
                                 contentDescription = null,
-                                tint = fluent.accent,
-                                modifier = Modifier.size(18.dp)
+                                tint = t.primary,
+                                modifier = Modifier.size(19.dp)
                             )
                         },
                         trailingIcon = {
                             if (state.url.isNotEmpty() && !state.isRunning) {
-                                IconButton(onClick = { controller.onUrlChange("") }) {
-                                    Icon(Icons.Rounded.Close, "پاک کردن", Modifier.size(16.dp))
+                                IconButton(
+                                    onClick = { controller.onUrlChange("") },
+                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
+                                ) {
+                                    Icon(Icons.Rounded.Close, "پاک کردن", Modifier.size(17.dp))
                                 }
                             }
                         },
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(8.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = fluent.controlFill,
-                            unfocusedContainerColor = fluent.controlFill,
-                            focusedBorderColor = fluent.accent,
-                            unfocusedBorderColor = fluent.strokeStrong,
-                            focusedTextColor = fluent.textPrimary,
-                            unfocusedTextColor = fluent.textPrimary
+                            focusedContainerColor = t.inputFill,
+                            unfocusedContainerColor = t.inputFill,
+                            focusedBorderColor = t.primary,
+                            unfocusedBorderColor = t.border,
+                            focusedTextColor = t.foreground,
+                            unfocusedTextColor = t.foreground
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = state.customName,
+                        onValueChange = { controller.onCustomNameChange(it) },
+                        enabled = !state.isRunning,
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                "نام دلخواه پوشه و فایل (مثلاً: هوش مصنوعی - جلسه ۳)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = t.tertiaryForeground
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.DriveFileRenameOutline,
+                                null,
+                                tint = t.mutedForeground,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = t.inputFill,
+                            unfocusedContainerColor = t.inputFill,
+                            focusedBorderColor = t.primary,
+                            unfocusedBorderColor = t.border,
+                            focusedTextColor = t.foreground,
+                            unfocusedTextColor = t.foreground
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = state.customName,
-                            onValueChange = { controller.onCustomNameChange(it) },
-                            enabled = !state.isRunning,
-                            singleLine = true,
-                            placeholder = {
-                                Text(
-                                    "نام دلخواه پوشه و فایل (مثلاً: ساختمان داده - جلسه ۴)",
-                                    fontSize = 12.5.sp,
-                                    color = fluent.textTertiary
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.DriveFileRenameOutline,
-                                    null,
-                                    tint = fluent.textSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            shape = RoundedCornerShape(6.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = fluent.controlFill,
-                                unfocusedContainerColor = fluent.controlFill,
-                                focusedBorderColor = fluent.accent,
-                                unfocusedBorderColor = fluent.strokeHairline,
-                                focusedTextColor = fluent.textPrimary,
-                                unfocusedTextColor = fluent.textPrimary
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("جلسه ۱", "جلسه ۲", "فصل ۱", "حل تمرین", "مرور امتحان").forEach { tag ->
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(fluent.cardFillAlt)
-                                    .border(1.dp, fluent.strokeHairline, RoundedCornerShape(4.dp))
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(t.cardMuted)
+                                    .border(1.dp, t.border, RoundedCornerShape(6.dp))
+                                    .pointerHoverIcon(if (!state.isRunning) PointerIcon.Hand else PointerIcon.Default)
                                     .clickable(enabled = !state.isRunning) {
                                         val cur = state.customName.trim()
                                         controller.onCustomNameChange(if (cur.isEmpty()) tag else "$cur - $tag")
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .padding(horizontal = 11.dp, vertical = 5.dp)
                             ) {
-                                Text(tag, fontSize = 11.5.sp, color = fluent.textSecondary)
+                                Text(tag, style = MaterialTheme.typography.labelSmall, color = t.mutedForeground)
                             }
                         }
                     }
 
-                    HorizontalDivider(color = fluent.strokeHairline)
+                    HorizontalDivider(color = t.border)
 
-                    // Save Folder inline bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.FolderOpen, null, tint = fluent.textSecondary, modifier = Modifier.size(17.dp))
-                        Text(
-                            text = "مسیر ذخیره:",
-                            fontSize = 12.sp,
-                            color = fluent.textSecondary
-                        )
+                        Icon(Icons.Rounded.FolderOpen, null, tint = t.primary, modifier = Modifier.size(18.dp))
+                        Text("مسیر ذخیره:", style = MaterialTheme.typography.labelMedium, color = t.mutedForeground)
                         Text(
                             text = state.outputDir.absolutePath,
-                            fontSize = 12.sp,
-                            color = fluent.textPrimary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = t.foreground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        FluentSubtleButton(
+                        FlatActionChip(
                             text = "تغییر مسیر",
                             icon = null,
                             enabled = !state.isRunning,
-                            fluent = fluent,
-                            onClick = {
-                                pickOutputDirectory(state.outputDir)?.let { controller.onOutputDirChange(it) }
-                            }
+                            t = t,
+                            onClick = { pickOutputDirectory(state.outputDir)?.let { controller.onOutputDirChange(it) } }
                         )
                     }
                 }
             }
 
-            // Output Mode Selection Card
-            FluentCard(fluent = fluent, modifier = Modifier.fillMaxWidth()) {
+            // 2. Extraction Mode Card
+            FlatCard(t = t, modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = "حالت استخراج",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = fluent.textPrimary
+                        style = MaterialTheme.typography.titleSmall,
+                        color = t.foreground
                     )
 
-                    // Hero Smart Download Option
+                    // Smart Download Hero Option
                     val smartSelected = state.mode == OutputMode.SMART_ALL
-                    val smartBg by animateColorAsState(if (smartSelected) fluent.accentTint else fluent.cardFillAlt)
-                    val smartBorder = if (smartSelected) fluent.accent else fluent.strokeHairline
+                    val smartBg by animateColorAsState(if (smartSelected) t.primaryTint else t.cardMuted, tween(160))
+                    val smartBorder = if (smartSelected) t.primary else t.border
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(9.dp))
                             .background(smartBg)
-                            .border(if (smartSelected) 1.5.dp else 1.dp, smartBorder, RoundedCornerShape(8.dp))
+                            .border(if (smartSelected) 1.5.dp else 1.dp, smartBorder, RoundedCornerShape(9.dp))
+                            .pointerHoverIcon(if (!state.isRunning) PointerIcon.Hand else PointerIcon.Default)
                             .clickable(enabled = !state.isRunning) { controller.onModeChange(OutputMode.SMART_ALL) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(40.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (smartSelected) fluent.accent else fluent.controlFill),
+                                .background(if (smartSelected) t.primary else t.cardFill)
+                                .border(1.dp, if (smartSelected) t.primary else t.border, RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = null,
-                                tint = if (smartSelected) fluent.onAccent else fluent.accent,
-                                modifier = Modifier.size(20.dp)
+                                tint = if (smartSelected) t.onPrimary else t.primary,
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -784,44 +839,43 @@ private fun ExtractorPage(
                             ) {
                                 Text(
                                     text = OutputMode.SMART_ALL.title,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = fluent.textPrimary
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = t.foreground
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(fluent.accent.copy(alpha = 0.18f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(t.cta)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text(
-                                        text = "پیشنهادی • خودکار",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = fluent.accent
+                                        text = "پیشنهادی • هوشمند",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = t.onCta
                                     )
                                 }
                             }
                             Text(
                                 text = OutputMode.SMART_ALL.subtitle,
-                                fontSize = 12.sp,
-                                color = fluent.textSecondary
+                                style = MaterialTheme.typography.bodySmall,
+                                color = t.mutedForeground
                             )
                         }
                     }
 
-                    // Smart Download InfoBar (WinUI 3 InfoBar pattern)
+                    // Smart Download Explanation InfoBar
                     AnimatedVisibility(
                         visible = smartSelected,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
+                        enter = fadeIn(tween(180)) + expandVertically(tween(180)),
+                        exit = fadeOut(tween(150)) + shrinkVertically(tween(150))
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(fluent.infoBg)
-                                .border(1.dp, fluent.accent.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(t.infoBg)
+                                .border(1.dp, t.primary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                                 .padding(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.Top
@@ -829,89 +883,49 @@ private fun ExtractorPage(
                             Icon(
                                 imageVector = Icons.Rounded.Info,
                                 contentDescription = null,
-                                tint = fluent.accent,
+                                tint = t.primary,
                                 modifier = Modifier.size(18.dp).padding(top = 2.dp)
                             )
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
-                                    text = "توضیحات دانلود هوشمند",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = fluent.textPrimary
+                                    text = "چطور کار می‌کند؟",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = t.foreground
                                 )
                                 Text(
-                                    text = "این حالت به‌طور خودکار تمام موارد موجود در کلاس را یک‌جا استخراج می‌کند: «فیلم کامل کلاس (MP4) + فایل PDF خام + PDF دست‌نویس وایت‌بورد + صوت مستقل کلاس (M4A)». اگر هر موردی در ضبط کلاس وجود نداشته باشد (مثلاً جزوه PDF نداشته باشد یا فقط صوت باشد)، بدون خطا رد می‌شود و در پایان گزارش دقیق نمایش داده می‌شود.",
-                                    fontSize = 12.sp,
-                                    lineHeight = 19.sp,
-                                    color = fluent.textSecondary
+                                    text = "تمامی موارد موجود در کلاس به‌صورت یک‌جا استخراج می‌شوند: «فیلم کامل کلاس (MP4) + فایل PDF خام + PDF دست‌نویس وایت‌بورد + صوت مستقل کلاس (M4A)». اگر موردی در کلاس نباشد (مثلاً PDF خام نباشد یا فقط صوت باشد)، به‌طور هوشمند رد می‌شود و در پایان گزارش کامل نمایش داده می‌شود.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = t.mutedForeground
                                 )
                             }
                         }
                     }
 
-                    // Individual Mode Grid (4 compact Fluent tiles)
+                    // 4 Single-Mode Flat Tiles
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        FluentModeTile(
-                            mode = OutputMode.VIDEO,
-                            icon = Icons.Rounded.Movie,
-                            selected = state.mode == OutputMode.VIDEO,
-                            enabled = !state.isRunning,
-                            fluent = fluent,
-                            onClick = { controller.onModeChange(OutputMode.VIDEO) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FluentModeTile(
-                            mode = OutputMode.WHITEBOARD_PDF,
-                            icon = Icons.Rounded.Draw,
-                            selected = state.mode == OutputMode.WHITEBOARD_PDF,
-                            enabled = !state.isRunning,
-                            fluent = fluent,
-                            onClick = { controller.onModeChange(OutputMode.WHITEBOARD_PDF) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FluentModeTile(
-                            mode = OutputMode.SLIDES,
-                            icon = Icons.Rounded.Slideshow,
-                            selected = state.mode == OutputMode.SLIDES,
-                            enabled = !state.isRunning,
-                            fluent = fluent,
-                            onClick = { controller.onModeChange(OutputMode.SLIDES) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FluentModeTile(
-                            mode = OutputMode.AUDIO,
-                            icon = Icons.Rounded.GraphicEq,
-                            selected = state.mode == OutputMode.AUDIO,
-                            enabled = !state.isRunning,
-                            fluent = fluent,
-                            onClick = { controller.onModeChange(OutputMode.AUDIO) },
-                            modifier = Modifier.weight(1f)
-                        )
+                        ModeFlatTile(OutputMode.VIDEO, Icons.Rounded.Movie, state.mode == OutputMode.VIDEO, !state.isRunning, t, { controller.onModeChange(OutputMode.VIDEO) }, Modifier.weight(1f))
+                        ModeFlatTile(OutputMode.WHITEBOARD_PDF, Icons.Rounded.Draw, state.mode == OutputMode.WHITEBOARD_PDF, !state.isRunning, t, { controller.onModeChange(OutputMode.WHITEBOARD_PDF) }, Modifier.weight(1f))
+                        ModeFlatTile(OutputMode.SLIDES, Icons.Rounded.Slideshow, state.mode == OutputMode.SLIDES, !state.isRunning, t, { controller.onModeChange(OutputMode.SLIDES) }, Modifier.weight(1f))
+                        ModeFlatTile(OutputMode.AUDIO, Icons.Rounded.GraphicEq, state.mode == OutputMode.AUDIO, !state.isRunning, t, { controller.onModeChange(OutputMode.AUDIO) }, Modifier.weight(1f))
                     }
 
-                    // Quality Segmented Control (for Smart & Video)
+                    // Video Quality Segmented Selector
                     AnimatedVisibility(visible = state.mode == OutputMode.SMART_ALL || state.mode == OutputMode.VIDEO) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(
-                                text = "کیفیت ویدیو:",
-                                fontSize = 12.5.sp,
-                                color = fluent.textSecondary
-                            )
+                            Text("کیفیت ویدیو:", style = MaterialTheme.typography.labelMedium, color = t.mutedForeground)
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(fluent.cardFillAlt)
-                                    .border(1.dp, fluent.strokeHairline, RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(t.cardMuted)
+                                    .border(1.dp, t.border, RoundedCornerShape(8.dp))
                                     .padding(3.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -920,22 +934,18 @@ private fun ExtractorPage(
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(if (sel) fluent.cardFill else Color.Transparent)
-                                            .border(
-                                                width = if (sel) 1.dp else 0.dp,
-                                                color = if (sel) fluent.strokeStrong else Color.Transparent,
-                                                shape = RoundedCornerShape(4.dp)
-                                            )
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (sel) t.primary else Color.Transparent)
+                                            .pointerHoverIcon(if (!state.isRunning) PointerIcon.Hand else PointerIcon.Default)
                                             .clickable(enabled = !state.isRunning) { controller.onQualityChange(q) }
-                                            .padding(vertical = 7.dp),
+                                            .padding(vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = q.label,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (sel) fluent.accent else fluent.textSecondary
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (sel) t.onPrimary else t.mutedForeground
                                         )
                                     }
                                 }
@@ -945,40 +955,36 @@ private fun ExtractorPage(
                 }
             }
 
-            // Action + Live Progress Card
-            FluentCard(fluent = fluent, modifier = Modifier.fillMaxWidth()) {
+            // 3. Action Orange CTA + Live Progress Bar Card
+            FlatCard(t = t, modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Button(
                             onClick = {
                                 if (state.isRunning) controller.cancelExtraction()
                                 else controller.startExtraction()
                             },
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp),
                             colors = if (state.isRunning) {
-                                ButtonDefaults.buttonColors(
-                                    containerColor = fluent.error,
-                                    contentColor = Color.White
-                                )
+                                ButtonDefaults.buttonColors(containerColor = t.destructive, contentColor = Color.White)
                             } else {
-                                ButtonDefaults.buttonColors(
-                                    containerColor = fluent.accent,
-                                    contentColor = fluent.onAccent
-                                )
+                                ButtonDefaults.buttonColors(containerColor = t.cta, contentColor = t.onCta)
                             },
-                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp)
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
                         ) {
                             Icon(
                                 imageVector = if (state.isRunning) Icons.Rounded.Stop else if (state.mode == OutputMode.SMART_ALL) Icons.Rounded.AutoAwesome else Icons.Rounded.Download,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
@@ -987,12 +993,11 @@ private fun ExtractorPage(
                                     state.mode == OutputMode.SMART_ALL -> "شروع دانلود هوشمند"
                                     else -> "شروع استخراج"
                                 },
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold
+                                style = MaterialTheme.typography.labelLarge
                             )
                         }
 
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1005,15 +1010,15 @@ private fun ExtractorPage(
                                 ) {
                                     if (state.isRunning) {
                                         CircularProgressIndicator(
-                                            modifier = Modifier.size(15.dp),
+                                            modifier = Modifier.size(16.dp),
                                             strokeWidth = 2.dp,
-                                            color = fluent.accent
+                                            color = t.primary
                                         )
                                     }
                                     Text(
                                         text = state.statusText,
-                                        fontSize = 12.5.sp,
-                                        color = fluent.textPrimary,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = t.foreground,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1021,24 +1026,23 @@ private fun ExtractorPage(
                                 if (state.progress > 0) {
                                     Text(
                                         text = "${state.progress}%",
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = fluent.accent
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = t.primary
                                     )
                                 }
                             }
                             val animProgress by animateFloatAsState(state.progress / 100f)
                             LinearProgressIndicator(
                                 progress = { animProgress },
-                                color = fluent.accent,
-                                trackColor = fluent.cardFillAlt,
+                                color = t.primary,
+                                trackColor = t.cardMuted,
                                 strokeCap = StrokeCap.Round,
-                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape)
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
                             )
                         }
                     }
 
-                    // Error InfoBar
                     AnimatedVisibility(
                         visible = state.error != null,
                         enter = fadeIn() + expandVertically(),
@@ -1047,35 +1051,31 @@ private fun ExtractorPage(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(fluent.errorBg)
-                                .border(1.dp, fluent.error.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(t.destructiveBg)
+                                .border(1.dp, t.destructive.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
                                 .padding(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            Icon(Icons.Rounded.ErrorOutline, null, tint = fluent.error, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = state.error.orEmpty(),
-                                fontSize = 12.5.sp,
-                                color = fluent.textPrimary
-                            )
+                            Icon(Icons.Rounded.ErrorOutline, null, tint = t.destructive, modifier = Modifier.size(18.dp))
+                            Text(state.error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = t.foreground)
                         }
                     }
                 }
             }
 
-            // Smart Download Summary Report Card (shown at the end of Smart Download)
+            // 4. Smart Download Result Summary Card
             AnimatedVisibility(
                 visible = state.smartSummary != null,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
                 state.smartSummary?.let { summary ->
-                    SmartSummaryCard(
+                    SmartResultCard(
                         summary = summary,
                         sessionDir = state.lastSessionDir,
-                        fluent = fluent,
+                        t = t,
                         onOpenLibrary = onOpenLibrary
                     )
                 }
@@ -1085,16 +1085,16 @@ private fun ExtractorPage(
 }
 
 @Composable
-private fun SmartSummaryCard(
+private fun SmartResultCard(
     summary: SmartDownloadSummary,
     sessionDir: File?,
-    fluent: FluentPalette,
+    t: ProMaxPalette,
     onOpenLibrary: () -> Unit
 ) {
-    FluentCard(fluent = fluent, modifier = Modifier.fillMaxWidth()) {
+    FlatCard(t = t, borderColor = t.primary.copy(alpha = 0.5f), modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1103,93 +1103,64 @@ private fun SmartSummaryCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = fluent.success,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Icon(Icons.Rounded.CheckCircle, null, tint = t.success, modifier = Modifier.size(22.dp))
                     Column {
-                        Text(
-                            text = "گزارش نهایی دانلود هوشمند",
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = fluent.textPrimary
-                        )
-                        Text(
-                            text = summary.headline,
-                            fontSize = 12.sp,
-                            color = fluent.textSecondary
-                        )
+                        Text("گزارش نهایی دانلود هوشمند", style = MaterialTheme.typography.titleSmall, color = t.foreground)
+                        Text(summary.headline, style = MaterialTheme.typography.bodySmall, color = t.mutedForeground)
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (sessionDir != null && sessionDir.exists()) {
-                        FluentSubtleButton(
-                            text = "باز کردن پوشه کلاس",
-                            icon = Icons.Rounded.FolderOpen,
-                            enabled = true,
-                            fluent = fluent,
-                            onClick = { openInSystem(sessionDir) }
-                        )
+                        FlatActionChip("باز کردن پوشه کلاس", Icons.Rounded.FolderOpen, true, t) {
+                            openInSystem(sessionDir)
+                        }
                     }
-                    FluentSubtleButton(
-                        text = "فایل‌های من",
-                        icon = Icons.Rounded.FolderCopy,
-                        enabled = true,
-                        fluent = fluent,
-                        onClick = onOpenLibrary
-                    )
+                    FlatActionChip("فایل‌های من", Icons.Rounded.FolderCopy, true, t, onOpenLibrary)
                 }
             }
 
-            HorizontalDivider(color = fluent.strokeHairline)
+            HorizontalDivider(color = t.border)
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 summary.items.forEach { item ->
                     val (icon, tint, bg) = when (item.state) {
-                        SmartItemState.SAVED -> Triple(Icons.Rounded.CheckCircle, fluent.success, fluent.successBg)
-                        SmartItemState.NOT_AVAILABLE -> Triple(Icons.Rounded.Info, fluent.textSecondary, fluent.cardFillAlt)
-                        SmartItemState.SKIPPED_OFFLINE -> Triple(Icons.Rounded.WarningAmber, fluent.warning, fluent.warningBg)
-                        SmartItemState.FAILED -> Triple(Icons.Rounded.ErrorOutline, fluent.error, fluent.errorBg)
+                        SmartItemState.SAVED -> Triple(Icons.Rounded.CheckCircle, t.success, t.successBg)
+                        SmartItemState.NOT_AVAILABLE -> Triple(Icons.Rounded.Info, t.mutedForeground, t.cardMuted)
+                        SmartItemState.SKIPPED_OFFLINE -> Triple(Icons.Rounded.WarningAmber, t.warning, t.warningBg)
+                        SmartItemState.FAILED -> Triple(Icons.Rounded.ErrorOutline, t.destructive, t.destructiveBg)
                     }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(bg)
-                            .border(1.dp, fluent.strokeHairline, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                            .border(1.dp, t.border, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp))
+                        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
                         Text(
                             text = item.label,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = fluent.textPrimary,
-                            modifier = Modifier.width(175.dp)
+                            style = MaterialTheme.typography.labelLarge,
+                            color = t.foreground,
+                            modifier = Modifier.width(185.dp)
                         )
                         Text(
                             text = item.detail,
-                            fontSize = 12.sp,
-                            color = fluent.textSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = t.mutedForeground,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (item.files.size == 1 && item.files.first().exists()) {
-                            FluentSubtleButton(
-                                text = "باز کردن",
-                                icon = Icons.Rounded.PlayArrow,
-                                enabled = true,
-                                fluent = fluent,
-                                onClick = { openInSystem(item.files.first()) }
-                            )
+                            FlatActionChip("باز کردن", Icons.Rounded.PlayArrow, true, t) {
+                                openInSystem(item.files.first())
+                            }
                         }
                     }
                 }
@@ -1199,37 +1170,38 @@ private fun SmartSummaryCard(
 }
 
 @Composable
-private fun FluentModeTile(
+private fun ModeFlatTile(
     mode: OutputMode,
     icon: ImageVector,
     selected: Boolean,
     enabled: Boolean,
-    fluent: FluentPalette,
+    t: ProMaxPalette,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg by animateColorAsState(if (selected) fluent.accentTint else fluent.cardFillAlt)
-    val border = if (selected) fluent.accent else fluent.strokeHairline
+    val bg by animateColorAsState(if (selected) t.primaryTint else t.cardMuted, tween(160))
+    val border = if (selected) t.primary else t.border
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .border(if (selected) 1.5.dp else 1.dp, border, RoundedCornerShape(6.dp))
+            .border(if (selected) 1.5.dp else 1.dp, border, RoundedCornerShape(8.dp))
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) fluent.accent else fluent.textSecondary,
-            modifier = Modifier.size(19.dp)
+            tint = if (selected) t.primary else t.mutedForeground,
+            modifier = Modifier.size(20.dp)
         )
         Text(
             text = mode.title,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = fluent.textPrimary,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = t.foreground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1237,44 +1209,10 @@ private fun FluentModeTile(
 }
 
 @Composable
-private fun FluentSubtleButton(
-    text: String,
-    icon: ImageVector?,
-    enabled: Boolean,
-    fluent: FluentPalette,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(fluent.controlFill)
-            .border(1.dp, fluent.strokeHairline, RoundedCornerShape(5.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (enabled) fluent.textPrimary else fluent.textTertiary,
-                modifier = Modifier.size(14.dp)
-            )
-        }
-        Text(
-            text = text,
-            fontSize = 12.sp,
-            color = if (enabled) fluent.textPrimary else fluent.textTertiary
-        )
-    }
-}
-
-@Composable
-private fun LibraryPage(
+private fun LibraryWorkspace(
     controller: DesktopController,
     state: DesktopUiState,
-    fluent: FluentPalette,
+    t: ProMaxPalette,
     onGoExtract: () -> Unit
 ) {
     var filter by remember { mutableStateOf("ALL") }
@@ -1288,9 +1226,7 @@ private fun LibraryPage(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 22.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(
@@ -1298,67 +1234,51 @@ private fun LibraryPage(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = "فایل‌های من (${filtered.size})",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = fluent.textPrimary
-                )
-                Text(
-                    text = state.outputDir.absolutePath,
-                    fontSize = 12.sp,
-                    color = fluent.textSecondary
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("فایل‌های من (${filtered.size})", style = MaterialTheme.typography.headlineSmall, color = t.foreground)
+                Text(state.outputDir.absolutePath, style = MaterialTheme.typography.bodySmall, color = t.mutedForeground)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FluentSubtleButton("بروزرسانی", Icons.Rounded.Refresh, true, fluent) {
-                    controller.refreshOutputFiles()
-                }
-                FluentSubtleButton("باز کردن در Explorer", Icons.Rounded.FolderOpen, true, fluent) {
-                    openInSystem(state.outputDir)
-                }
+                FlatActionChip("بروزرسانی", Icons.Rounded.Refresh, true, t) { controller.refreshOutputFiles() }
+                FlatActionChip("باز کردن پوشه", Icons.Rounded.FolderOpen, true, t) { openInSystem(state.outputDir) }
             }
         }
 
-        // Filter bar
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("ALL" to "همه فایل‌ها", "VIDEO" to "ویدیوها", "PDF" to "فایل‌های PDF", "AUDIO" to "فایل‌های صوتی").forEach { (key, label) ->
                 val sel = filter == key
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (sel) fluent.accentTint else fluent.cardFill)
-                        .border(1.dp, if (sel) fluent.accent else fluent.strokeHairline, RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (sel) t.primary else t.cardFill)
+                        .border(1.dp, if (sel) t.primary else t.border, RoundedCornerShape(7.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
                         .clickable { filter = key }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
                 ) {
                     Text(
                         text = label,
-                        fontSize = 12.sp,
-                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (sel) fluent.accent else fluent.textSecondary
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                        color = if (sel) t.onPrimary else t.mutedForeground
                     )
                 }
             }
         }
 
-        FluentCard(fluent = fluent, modifier = Modifier.weight(1f).fillMaxWidth()) {
+        FlatCard(t = t, modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (filtered.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Rounded.FolderCopy, null, tint = fluent.textTertiary, modifier = Modifier.size(36.dp))
-                        Text("هنوز فایلی در این بخش وجود ندارد.", fontSize = 13.5.sp, color = fluent.textSecondary)
-                        FluentSubtleButton("رفتن به صفحه استخراج", Icons.Rounded.AutoAwesome, true, fluent, onGoExtract)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.FolderCopy, null, tint = t.tertiaryForeground, modifier = Modifier.size(40.dp))
+                        Text("هنوز فایلی در این بخش وجود ندارد.", style = MaterialTheme.typography.bodyMedium, color = t.mutedForeground)
+                        FlatActionChip("شروع استخراج جدید", Icons.Rounded.AutoAwesome, true, t, onGoExtract)
                     }
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxSize().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filtered, key = { it.absolutePath }) { file ->
                         val ext = file.extension.lowercase()
@@ -1370,38 +1290,28 @@ private fun LibraryPage(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(fluent.cardFillAlt)
-                                .border(1.dp, fluent.strokeHairline, RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(t.cardMuted)
+                                .border(1.dp, t.border, RoundedCornerShape(8.dp))
+                                .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable { openInSystem(file) }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(icon, null, tint = fluent.accent, modifier = Modifier.size(20.dp))
+                            Icon(icon, null, tint = t.primary, modifier = Modifier.size(22.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = file.name,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = fluent.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${formatFileSize(file.length())}  •  ${file.parentFile?.name.orEmpty()}",
-                                    fontSize = 11.5.sp,
-                                    color = fluent.textSecondary
-                                )
+                                Text(file.name, style = MaterialTheme.typography.labelLarge, color = t.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${formatFileSize(file.length())}  •  ${file.parentFile?.name.orEmpty()}", style = MaterialTheme.typography.labelSmall, color = t.mutedForeground)
                             }
-                            IconButton(onClick = { openInSystem(file) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Rounded.PlayArrow, "باز کردن", tint = fluent.textPrimary, modifier = Modifier.size(18.dp))
+                            IconButton(onClick = { openInSystem(file) }, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
+                                Icon(Icons.Rounded.PlayArrow, "باز کردن", tint = t.primary, modifier = Modifier.size(19.dp))
                             }
-                            IconButton(onClick = { openInSystem(file.parentFile ?: file) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Rounded.FolderOpen, "نمایش در پوشه", tint = fluent.textSecondary, modifier = Modifier.size(17.dp))
+                            IconButton(onClick = { openInSystem(file.parentFile ?: file) }, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
+                                Icon(Icons.Rounded.FolderOpen, "نمایش در پوشه", tint = t.mutedForeground, modifier = Modifier.size(18.dp))
                             }
-                            IconButton(onClick = { controller.deleteOutputFile(file) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Rounded.DeleteOutline, "حذف", tint = fluent.error, modifier = Modifier.size(17.dp))
+                            IconButton(onClick = { controller.deleteOutputFile(file) }, modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)) {
+                                Icon(Icons.Rounded.DeleteOutline, "حذف", tint = t.destructive, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -1412,16 +1322,14 @@ private fun LibraryPage(
 }
 
 @Composable
-private fun DiagnosticsPage(
+private fun DiagnosticsWorkspace(
     controller: DesktopController,
     state: DesktopUiState,
-    fluent: FluentPalette,
+    t: ProMaxPalette,
     onToast: (String) -> Unit
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 22.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(
@@ -1429,44 +1337,35 @@ private fun DiagnosticsPage(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = "گزارش فنی و لاگ‌ها",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = fluent.textPrimary
-                )
-                Text(
-                    text = "جزئیات لحظه‌ای دانلود، رندر فریم‌ها و خروجی FFmpeg",
-                    fontSize = 12.5.sp,
-                    color = fluent.textSecondary
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("گزارش فنی و لاگ‌ها", style = MaterialTheme.typography.headlineSmall, color = t.foreground)
+                Text("جزئیات لحظه‌ای دانلود، رندر فریم‌ها و خروجی FFmpeg", style = MaterialTheme.typography.bodySmall, color = t.mutedForeground)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FluentSubtleButton("کپی گزارش", Icons.Rounded.ContentCopy, state.logs.isNotEmpty(), fluent) {
+                FlatActionChip("کپی گزارش", Icons.Rounded.ContentCopy, state.logs.isNotEmpty(), t) {
                     writeClipboard(state.logs.joinToString("\n"))
                     onToast("گزارش فنی در کلیپ‌بورد کپی شد")
                 }
-                FluentSubtleButton("پاک کردن", Icons.Rounded.DeleteOutline, state.logs.isNotEmpty(), fluent) {
+                FlatActionChip("پاک کردن", Icons.Rounded.DeleteOutline, state.logs.isNotEmpty(), t) {
                     controller.clearLogs()
                 }
             }
         }
 
-        FluentCard(fluent = fluent, modifier = Modifier.weight(1f).fillMaxWidth()) {
+        FlatCard(t = t, modifier = Modifier.weight(1f).fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(fluent.micaBase)
-                    .padding(14.dp)
+                    .background(t.sidebarBg)
+                    .padding(16.dp)
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         text = if (state.logs.isEmpty()) "No logs recorded yet." else state.logs.joinToString("\n"),
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = fluent.textSecondary,
+                        lineHeight = 19.sp,
+                        color = t.mutedForeground,
                         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     )
                 }
