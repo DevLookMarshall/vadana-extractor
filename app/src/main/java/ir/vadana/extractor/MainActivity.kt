@@ -460,6 +460,30 @@ fun VadanaAppScreen(
                                 }
                             }
                         }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = !state.isRunning) {
+                                    vm.onAllowLegacySslChange(!state.allowLegacySsl)
+                                },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = state.allowLegacySsl,
+                                onCheckedChange = if (!state.isRunning) vm::onAllowLegacySslChange else null,
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = cs.primary,
+                                    checkmarkColor = cs.onPrimary
+                                )
+                            )
+                            Text(
+                                text = "سازگاری با گواهی SSL قدیمی دانشگاه (فقط در صورت خطای گواهی)",
+                                style = ty.labelSmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

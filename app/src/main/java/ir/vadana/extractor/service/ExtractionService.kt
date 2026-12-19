@@ -9,6 +9,11 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class ExtractionService : Service() {
 
@@ -38,6 +43,12 @@ class ExtractionService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        activeJob?.cancel()
+        activeJob = null
+        super.onDestroy()
     }
 
     private fun buildNotification(text: String, progress: Int): Notification {
@@ -71,6 +82,30 @@ class ExtractionService : Service() {
         const val ACTION_STOP = "STOP"
         const val EXTRA_TEXT = "text"
         const val EXTRA_PROGRESS = "progress"
+
+        private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        @Volatile
+        private var activeJob: Job? = null
+
+        fun launchInService(context: Context, initialText: String, block: suspend () -> Unit): Job {
+            start(context, initialText)
+            activeJob?.cancel()
+            val job = serviceScope.launch {
+                try {
+                    block()
+                } finally {
+                    stop(context)
+                }
+            }
+            activeJob = job
+            return job
+        }
+
+        fun cancelActive(context: Context) {
+            activeJob?.cancel()
+            activeJob = null
+            stop(context)
+        }
 
         fun start(context: Context, text: String) {
             val i = Intent(context, ExtractionService::class.java).apply {

@@ -330,7 +330,7 @@ private fun ProMaxDesktopShell(
                                 color = t.foreground
                             )
                             Text(
-                                text = "نسخه ۱.۷.۱ • دسکتاپ",
+                                text = "نسخه ۱.۸.۰ • دسکتاپ",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = t.tertiaryForeground
                             )
@@ -786,6 +786,31 @@ private fun ExtractorWorkspace(
                             enabled = !state.isRunning,
                             t = t,
                             onClick = { pickOutputDirectory(state.outputDir)?.let { controller.onOutputDirChange(it) } }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .pointerHoverIcon(if (!state.isRunning) PointerIcon.Hand else PointerIcon.Default)
+                            .clickable(enabled = !state.isRunning) {
+                                controller.onAllowLegacySslChange(!state.allowLegacySsl)
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = state.allowLegacySsl,
+                            onCheckedChange = if (!state.isRunning) controller::onAllowLegacySslChange else null,
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = t.primary,
+                                checkmarkColor = t.onPrimary
+                            )
+                        )
+                        Text(
+                            text = "سازگاری با گواهی SSL قدیمی دانشگاه (فقط در صورت بروز خطای گواهی فعال کنید)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = t.mutedForeground
                         )
                     }
                 }

@@ -1,6 +1,7 @@
 package ir.vadana.extractor.desktop.ui
 
 import ir.vadana.extractor.core.ConnectClient
+import ir.vadana.extractor.core.FileSafety
 import ir.vadana.extractor.core.OutputMode
 import ir.vadana.extractor.core.RecordingParser
 import ir.vadana.extractor.core.SlidesExtractor
@@ -16,16 +17,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.SupervisorJob
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipFile
 
 data class DesktopUiState(
@@ -34,6 +36,7 @@ data class DesktopUiState(
     val customName: String = "",
     val mode: OutputMode = OutputMode.SMART_ALL,
     val smartIncludeSeparateAudio: Boolean = false,
+    val allowLegacySsl: Boolean = false,
     val quality: VideoQuality = VideoQuality.FHD_1080,
     val outputDir: File = defaultOutputDir(),
     val isRunning: Boolean = false,
@@ -63,6 +66,9 @@ class DesktopController {
     val state: StateFlow<DesktopUiState> = _state.asStateFlow()
 
     private var currentJob: Job? = null
+    @Volatile
+    private var activeClient: ConnectClient? = null
+    private val cancelRequested = AtomicBoolean(false)
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     init {
@@ -90,6 +96,7 @@ class DesktopController {
     fun onCustomNameChange(name: String) = _state.update { it.copy(customName = name) }
     fun onModeChange(mode: OutputMode) = _state.update { it.copy(mode = mode) }
     fun onSmartSeparateAudioChange(enabled: Boolean) = _state.update { it.copy(smartIncludeSeparateAudio = enabled) }
+    fun onAllowLegacySslChange(enabled: Boolean) = _state.update { it.copy(allowLegacySsl = enabled) }
     fun onQualityChange(quality: VideoQuality) = _state.update { it.copy(quality = quality) }
 
     fun onLocalZipSelected(file: File) {
@@ -129,6 +136,9 @@ class DesktopController {
     }
 
     fun cancelExtraction() {
+        cancelRequested.set(true)
+        activeClient?.cancel()
+        DesktopFfmpegRunner.cancelAll()
         currentJob?.cancel()
         currentJob = null
         _state.update {
@@ -138,10 +148,17 @@ class DesktopController {
                 progress = 0
             )
         }
-        log("CANCELLED by user")
+        log("CANCELLED by user (HTTP + FFmpeg terminated)")
+    }
+
+    private fun checkCancelled() {
+        if (cancelRequested.get() || Thread.currentThread().isInterrupted) {
+            throw CancellationException("Cancelled by user")
+        }
     }
 
     fun startExtraction() {
+        if (_state.value.isRunning) return
         val st = _state.value
         val localZip = st.localZipPath?.let { File(it) }?.takeIf { it.isFile }
 
@@ -177,9 +194,13 @@ class DesktopController {
         val mode = st.mode
         val quality = st.quality
         val chosenName = st.customName
+        val allowLegacySsl = st.allowLegacySsl
+        val includeSepAudio = st.smartIncludeSeparateAudio
         val outputRoot = st.outputDir.apply { mkdirs() }
 
-        currentJob?.cancel()
+        cancelRequested.set(false)
+        DesktopFfmpegRunner.resetCancellation()
+
         currentJob = scope.launch {
             _state.update {
                 it.copy(
@@ -192,10 +213,14 @@ class DesktopController {
                     statusText = "آماده‌سازی عملیات..."
                 )
             }
-            log("START mode=${mode.name} quality=${quality.name}")
+            log("START mode=${mode.name} quality=${quality.name} strictTls=${!allowLegacySsl}")
             val workDir = File(System.getProperty("java.io.tmpdir"), "vadana_work_${System.currentTimeMillis()}").apply { mkdirs() }
+            val inProgressOutputs = mutableListOf<File>()
 
             try {
+                FileSafety.ensureFreeSpace(outputRoot)
+                FileSafety.ensureFreeSpace(workDir)
+
                 var client: ConnectClient? = null
                 val zipFile: File
                 val fallbackName: String
@@ -203,13 +228,14 @@ class DesktopController {
                 if (localZip != null) {
                     zipFile = localZip
                     fallbackName = localZip.nameWithoutExtension
-                    updateProgress("خواندن فایل ZIP محلی...", 20)
+                    updateProgress("بررسی فایل ZIP محلی...", 20)
                     log("Using local ZIP: ${localZip.absolutePath}")
                 } else {
                     var rec = parsed!!
                     log("URL host=${rec.host} recId=${rec.recId} hasToken=${rec.token.isNotEmpty()}")
-                    val c = ConnectClient(rec.host, rec.token)
+                    val c = ConnectClient(rec.host, rec.token, allowLegacySsl = allowLegacySsl)
                     client = c
+                    activeClient = c
                     val dlZip = File(workDir, "${rec.recId}.zip")
                     updateProgress("در حال دانلود پکیج کلاس...", 5)
                     var dlStartMs = System.currentTimeMillis()
@@ -232,8 +258,10 @@ class DesktopController {
                     try {
                         c.downloadPackage(rec.recId, dlZip, onProgress = dlProgress)
                     } catch (e: Exception) {
+                        checkCancelled()
+                        if (e.message?.contains("SSL") == true) throw e
                         log("Direct ZIP failed: ${e.message}. Trying room resolve...")
-                        val resolved = RecordingParser.resolveRoomRecording(rec)
+                        val resolved = RecordingParser.resolveRoomRecording(rec, allowLegacySsl = allowLegacySsl)
                         if (resolved != null && resolved != rec.recId) {
                             log("Resolved room -> recId=$resolved")
                             rec = rec.copy(recId = resolved)
@@ -248,22 +276,23 @@ class DesktopController {
                     fallbackName = rec.recId
                 }
 
+                checkCancelled()
                 val baseName = WhiteboardParser.sanitizeFileName(chosenName, fallbackName)
                 val sessionOutDir = File(outputRoot, baseName).apply { mkdirs() }
 
                 ZipFile(zipFile).use { zf ->
+                    FileSafety.validateZip(zf)
                     val entryNames = zf.entries().asSequence().map { it.name }.toList()
                     val flvCount = entryNames.count { it.endsWith(".flv", true) }
                     val ftCount = entryNames.count { it.startsWith("ftcontent", true) && it.endsWith(".xml", true) }
-                    log("ZIP entries=${entryNames.size}, flv=$flvCount, ftcontent=$ftCount, hasIdx=${"indexstream.xml" in entryNames}")
+                    log("ZIP validated: entries=${entryNames.size}, flv=$flvCount, ftcontent=$ftCount, hasIdx=${"indexstream.xml" in entryNames}")
 
                     when (mode) {
                         OutputMode.SMART_ALL -> {
-                            val includeSepAudio = _state.value.smartIncludeSeparateAudio
-                            // 1) Raw slides / PDFs
                             var rawSlides = emptyList<File>()
                             val slidesSkippedOffline = client == null
                             if (client != null) {
+                                checkCancelled()
                                 updateProgress("دانلود هوشمند (۱/۳): بررسی فایل‌های PDF خام و اسلایدها...", 22)
                                 rawSlides = runCatching {
                                     SlidesExtractor.downloadSlides(client, zf, sessionOutDir) { d, tot ->
@@ -275,31 +304,35 @@ class DesktopController {
                             val pdfPaths = rawSlides.filter { it.extension.equals("pdf", true) }
                             log("Smart: rawSlides=${rawSlides.size}, bgPdfs=${pdfPaths.size}")
 
-                            // 2) Handwritten whiteboard PDF
+                            checkCancelled()
                             updateProgress("دانلود هوشمند (۲/۳): ساخت PDF دست‌نویس وایت‌بورد...", 30)
                             var wbErr: String? = null
+                            val wbTarget = FileSafety.uniqueFile(sessionOutDir, "${baseName}_whiteboard.pdf")
+                            inProgressOutputs += wbTarget
                             val wbFile = try {
-                                DesktopWhiteboardEngine.makePdf(
-                                    zf = zf,
-                                    outPdf = File(sessionOutDir, "${baseName}_whiteboard.pdf"),
-                                    pdfPaths = pdfPaths
-                                )
+                                DesktopWhiteboardEngine.makePdf(zf = zf, outPdf = wbTarget, pdfPaths = pdfPaths)?.also {
+                                    inProgressOutputs.remove(wbTarget)
+                                }
                             } catch (e: Exception) {
+                                wbTarget.delete()
+                                checkCancelled()
                                 wbErr = e.message
                                 log("Smart Whiteboard error: ${e.message}")
                                 null
                             }
                             log("Smart: whiteboardPdf=${wbFile?.name ?: "none"}")
 
-                            // 3) Full synced video
+                            checkCancelled()
                             updateProgress("دانلود هوشمند (۳/۳): ساخت فیلم کامل کلاس...", 38)
                             var videoErr: String? = null
                             var lastLoggedPct = -1
+                            val mp4Target = FileSafety.uniqueFile(sessionOutDir, "${baseName}_video.mp4")
+                            inProgressOutputs += mp4Target
                             val videoFile = try {
                                 DesktopVideoEngine.makeFullVideo(
                                     zf = zf,
                                     workDir = File(workDir, "smart_video"),
-                                    outFile = File(sessionOutDir, "${baseName}_video.mp4"),
+                                    outFile = mp4Target,
                                     pdfPaths = pdfPaths,
                                     quality = quality,
                                     maxFps = 1f
@@ -310,15 +343,17 @@ class DesktopController {
                                         log("[$mapped%] $msg")
                                     }
                                     updateProgress("دانلود هوشمند (۳/۳): $msg", mapped)
-                                }
+                                }?.also { inProgressOutputs.remove(mp4Target) }
                             } catch (e: Exception) {
+                                mp4Target.delete()
+                                checkCancelled()
                                 videoErr = e.message
                                 log("Smart Video error: ${e.message}")
                                 null
                             }
                             log("Smart: video=${videoFile?.name ?: "none"}")
 
-                            // 4) Standalone audio: ONLY if no video OR user explicitly requested separate M4A
+                            checkCancelled()
                             var audioErr: String? = null
                             var audioFile: File? = null
                             val hasAudioStream = TimelineCore.mainAudioSegments(zf, minBytes = 50_000L).isNotEmpty()
@@ -326,14 +361,18 @@ class DesktopController {
 
                             if (videoFile == null || includeSepAudio) {
                                 updateProgress("استخراج فایل صوتی مستقل (M4A)...", 95)
+                                val audioTarget = FileSafety.uniqueFile(sessionOutDir, "${baseName}_audio.m4a")
+                                inProgressOutputs += audioTarget
                                 audioFile = try {
                                     TimelineCore.extractAudio(
                                         DesktopFfmpegRunner,
                                         zf,
                                         File(workDir, "smart_audio"),
-                                        File(sessionOutDir, "${baseName}_audio.m4a")
-                                    )
+                                        audioTarget
+                                    )?.also { inProgressOutputs.remove(audioTarget) }
                                 } catch (e: Exception) {
+                                    audioTarget.delete()
+                                    checkCancelled()
                                     audioErr = e.message
                                     log("Smart Audio error: ${e.message}")
                                     null
@@ -376,9 +415,11 @@ class DesktopController {
 
                         OutputMode.AUDIO -> {
                             updateProgress("در حال استخراج و ترکیب صدای کلاس...", 40)
-                            val outFile = File(sessionOutDir, "${baseName}_audio.m4a")
+                            val outFile = FileSafety.uniqueFile(sessionOutDir, "${baseName}_audio.m4a")
+                            inProgressOutputs += outFile
                             val result = TimelineCore.extractAudio(DesktopFfmpegRunner, zf, File(workDir, "audio"), outFile)
                                 ?: throw RuntimeException("هیچ فایل صوتی قابل استخراجی در این کلاس پیدا نشد.")
+                            inProgressOutputs.remove(outFile)
                             log("Audio saved: ${result.absolutePath}")
                             _state.update { it.copy(lastSessionDir = sessionOutDir) }
                             updateProgress("فایل صوتی آماده شد!", 100)
@@ -393,10 +434,13 @@ class DesktopController {
                                     }
                                 }.getOrDefault(emptyList())
                             } else emptyList()
+                            checkCancelled()
                             updateProgress("در حال ساخت PDF وایت‌بورد...", 55)
-                            val outFile = File(sessionOutDir, "${baseName}_whiteboard.pdf")
+                            val outFile = FileSafety.uniqueFile(sessionOutDir, "${baseName}_whiteboard.pdf")
+                            inProgressOutputs += outFile
                             val result = DesktopWhiteboardEngine.makePdf(zf, outFile, pdfPaths = pdfs)
                                 ?: throw RuntimeException("هیچ صفحه وایت‌بوردی در این کلاس پیدا نشد.")
+                            inProgressOutputs.remove(outFile)
                             log("Whiteboard PDF saved: ${result.absolutePath}")
                             _state.update { it.copy(lastSessionDir = sessionOutDir) }
                             updateProgress("PDF وایت‌بورد آماده شد!", 100)
@@ -412,8 +456,10 @@ class DesktopController {
                                     }
                                 }.getOrDefault(emptyList())
                             } else emptyList()
+                            checkCancelled()
                             log("Background PDFs: ${pdfs.size}")
-                            val outFile = File(sessionOutDir, "${baseName}_video.mp4")
+                            val outFile = FileSafety.uniqueFile(sessionOutDir, "${baseName}_video.mp4")
+                            inProgressOutputs += outFile
                             var lastLoggedPct = -1
                             val result = DesktopVideoEngine.makeFullVideo(
                                 zf = zf,
@@ -429,6 +475,7 @@ class DesktopController {
                                 }
                                 updateProgress(msg, pct)
                             } ?: throw RuntimeException("محتوای تصویری یا صوتی برای ساخت ویدیو در این کلاس پیدا نشد.")
+                            inProgressOutputs.remove(outFile)
                             log("Video saved: ${result.absolutePath} (${String.format(Locale.US, "%.1f", result.length() / (1024.0 * 1024.0))} MB)")
                             _state.update { it.copy(lastSessionDir = sessionOutDir) }
                             updateProgress("ویدیوی کلاس با موفقیت ساخته شد!", 100)
@@ -439,8 +486,28 @@ class DesktopController {
                 refreshOutputFiles()
                 _state.update { it.copy(isRunning = false) }
             } catch (e: CancellationException) {
-                throw e
+                inProgressOutputs.forEach { if (it.exists()) it.delete() }
+                refreshOutputFiles()
+                _state.update {
+                    it.copy(
+                        isRunning = false,
+                        progress = 0,
+                        statusText = "عملیات توسط کاربر متوقف شد."
+                    )
+                }
             } catch (e: Exception) {
+                inProgressOutputs.forEach { if (it.exists()) it.delete() }
+                if (cancelRequested.get()) {
+                    refreshOutputFiles()
+                    _state.update {
+                        it.copy(
+                            isRunning = false,
+                            progress = 0,
+                            statusText = "عملیات توسط کاربر متوقف شد."
+                        )
+                    }
+                    return@launch
+                }
                 log("ERROR: ${e.javaClass.simpleName}: ${e.message}")
                 val rawMsg = e.message ?: "خطای نامشخص در استخراج کلاس"
                 val friendlyMsg = when {
@@ -459,7 +526,9 @@ class DesktopController {
                         statusText = "عملیات با خطا متوقف شد."
                     )
                 }
+                refreshOutputFiles()
             } finally {
+                activeClient = null
                 workDir.deleteRecursively()
             }
         }

@@ -1,22 +1,44 @@
-name: Build & Release (Android APK + Windows Desktop)
+name: Build, Test & Release (Android + Windows)
 
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build-android:
-    name: Android Signed APK
+  test-core:
+    name: Core Unit Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Run :core Unit Tests
+        run: gradle :core:test --no-daemon
+
+  build-android:
+    name: Android Signed APK
+    needs: test-core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
@@ -40,27 +62,30 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle :app:assembleRelease --no-daemon
 
-      - name: Publish Signed APK to Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare Android Artifact
         run: |
-          cp app/build/outputs/apk/release/app-release.apk VadanaExtractor.apk
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 VadanaExtractor.apk --clobber
-          else
-            gh release create v1.0.0 VadanaExtractor.apk \
-              --title "Vadana Extractor" \
-              --notes "Cross-platform Release: Android Signed APK + Windows Desktop (MSI & Portable)."
-          fi
+          mkdir -p dist-android
+          cp app/build/outputs/apk/release/app-release.apk dist-android/VadanaExtractor.apk
+
+      - name: Upload Android Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: dist-android/VadanaExtractor.apk
+          if-no-files-found: error
 
   build-windows:
     name: Windows Desktop (MSI & Portable)
+    needs: test-core
     runs-on: windows-latest
+    env:
+      FFMPEG_URL: https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip
+      FFMPEG_SHA256: b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
@@ -70,49 +95,107 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Download Bundled FFmpeg for Windows
+      - name: Download & Verify Pinned FFmpeg 9.1 (SHA-256)
         shell: pwsh
         run: |
-          $ffmpegUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-          $zipPath = "$env:RUNNER_TEMP\ffmpeg.zip"
+          $zipPath = "$env:RUNNER_TEMP\ffmpeg-9.1.zip"
           $extractDir = "$env:RUNNER_TEMP\ffmpeg_extract"
-          Invoke-WebRequest -Uri $ffmpegUrl -OutFile $zipPath -UseBasicParsing
+          Invoke-WebRequest -Uri $env:FFMPEG_URL -OutFile $zipPath -UseBasicParsing
+          $actualHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+          if ($actualHash -ne $env:FFMPEG_SHA256.ToLower()) {
+            throw "FFmpeg SHA-256 mismatch! Expected $($env:FFMPEG_SHA256), got $actualHash"
+          }
+          Write-Host "FFmpeg SHA-256 verified: $actualHash"
           Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
           $targetDir = "desktop\resources\windows\ffmpeg"
           New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
           Get-ChildItem -Path $extractDir -Recurse -Include "ffmpeg.exe","ffprobe.exe" | ForEach-Object {
             Copy-Item $_.FullName -Destination $targetDir -Force
           }
+          $lic = Get-ChildItem -Path $extractDir -Recurse -Filter "LICENSE" | Select-Object -First 1
+          if ($lic) {
+            Copy-Item $lic.FullName -Destination "$targetDir\FFMPEG-LICENSE.txt" -Force
+          }
+          Copy-Item "THIRD_PARTY_NOTICES.md" -Destination "$targetDir\THIRD_PARTY_NOTICES.md" -Force
           Get-ChildItem $targetDir
 
       - name: Build Windows Portable App Image
         run: gradle :desktop:createDistributable --no-daemon
 
-      - name: Package Windows Portable ZIP
-        shell: pwsh
-        run: |
-          $appDir = "desktop\build\compose\binaries\main\app\VadanaExtractor"
-          Compress-Archive -Path "$appDir\*" -DestinationPath "VadanaExtractor-Windows-Portable.zip" -Force
-
-      - name: Build Windows MSI Installer
-        id: build_msi
-        continue-on-error: true
+      - name: Build Windows MSI Installer (Required)
         run: gradle :desktop:packageMsi --no-daemon
 
-      - name: Publish Windows Builds to Release
+      - name: Prepare Windows Artifacts
         shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-windows | Out-Null
+          $appDir = "desktop\build\compose\binaries\main\app\VadanaExtractor"
+          if (-not (Test-Path "$appDir\VadanaExtractor.exe")) {
+            throw "Portable executable not found in $appDir"
+          }
+          Copy-Item "LICENSE" -Destination "$appDir\LICENSE.txt" -Force
+          Copy-Item "THIRD_PARTY_NOTICES.md" -Destination "$appDir\THIRD_PARTY_NOTICES.md" -Force
+          Compress-Archive -Path "$appDir\*" -DestinationPath "dist-windows\VadanaExtractor-Windows-Portable.zip" -Force
+
+          $msi = Get-ChildItem -Path "desktop\build\compose\binaries\main\msi" -Filter "*.msi" | Select-Object -First 1
+          if (-not $msi) {
+            throw "MSI installer was not generated!"
+          }
+          Copy-Item $msi.FullName -Destination "dist-windows\VadanaExtractor-Windows-Setup.msi" -Force
+          Get-ChildItem dist-windows
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist-windows/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish Tagged Release + SHA-256 Checksums
+    needs: [ build-android, build-windows ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Android Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-release
+          path: release-assets
+
+      - name: Download Windows Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum VadanaExtractor.apk VadanaExtractor-Windows-Setup.msi VadanaExtractor-Windows-Portable.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release for Tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
         run: |
-          $assets = @("VadanaExtractor-Windows-Portable.zip")
-          $msi = Get-ChildItem -Path "desktop\build\compose\binaries\main\msi" -Filter "*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($msi) {
-            Copy-Item $msi.FullName -Destination "VadanaExtractor-Windows-Setup.msi" -Force
-            $assets += "VadanaExtractor-Windows-Setup.msi"
-          }
-          gh release view v1.0.0 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload v1.0.0 @assets --clobber
-          } else {
-            gh release create v1.0.0 @assets --title "Vadana Extractor" --notes "Cross-platform Release: Android Signed APK + Windows Desktop (MSI & Portable)."
-          }
+          NOTES="## Vadana Extractor $TAG (Android + Windows Desktop)
+
+          ### Assets
+          - **VadanaExtractor-Windows-Setup.msi** — Windows 10/11 installer (bundled JRE + verified FFmpeg 9.1)
+          - **VadanaExtractor-Windows-Portable.zip** — Portable Windows archive (extract & run)
+          - **VadanaExtractor.apk** — Signed universal Android APK (\`arm64-v8a\` + \`armeabi-v7a\`)
+          - **SHA256SUMS.txt** — SHA-256 checksums for verifying file integrity
+
+          See [README.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/README.md) and [THIRD_PARTY_NOTICES.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/THIRD_PARTY_NOTICES.md)."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "Vadana Extractor $TAG" \
+              --notes "$NOTES"
+          fi

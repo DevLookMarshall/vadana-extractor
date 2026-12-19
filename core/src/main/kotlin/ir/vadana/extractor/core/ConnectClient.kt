@@ -1,16 +1,22 @@
 package ir.vadana.extractor.core
 
+import okhttp3.Call
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.URI
 import java.net.URLDecoder
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipFile
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
@@ -24,6 +30,7 @@ data class Recording(
 
 object RecordingParser {
     private val DOMAIN_RE = Regex("[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+")
+    private val IPV4_RE = Regex("""\d+(\.\d+){3}""")
     private val REC_ID_RE = Regex("[A-Za-z0-9_-]+")
     private val TOKEN_RE = Regex("[A-Za-z0-9]*")
     private val EVENT_SCO_RE = Regex("""eventSco\s*=\s*['"](\d+)['"]""")
@@ -45,16 +52,24 @@ object RecordingParser {
         return Recording(host = host, recId = recId, token = token)
     }
 
-    fun isValidRecording(rec: Recording): Boolean {
-        val uri = try { URI(rec.host) } catch (_: Exception) { return false }
+    fun isSafePublicHost(uri: URI): Boolean {
         if (uri.scheme != "http" && uri.scheme != "https") return false
         val hostname = uri.host ?: return false
         if (hostname.equals("localhost", true) ||
             hostname.endsWith(".local", true) ||
             hostname.endsWith(".internal", true) ||
-            hostname.endsWith(".lan", true)
+            hostname.endsWith(".lan", true) ||
+            hostname.startsWith("[")
         ) return false
-        if (!DOMAIN_RE.matches(hostname) && !isPublicIpv4(hostname)) return false
+        if (IPV4_RE.matches(hostname)) {
+            return isPublicIpv4(hostname)
+        }
+        return DOMAIN_RE.matches(hostname)
+    }
+
+    fun isValidRecording(rec: Recording): Boolean {
+        val uri = try { URI(rec.host) } catch (_: Exception) { return false }
+        if (!isSafePublicHost(uri)) return false
         return REC_ID_RE.matches(rec.recId) && TOKEN_RE.matches(rec.token)
     }
 
@@ -98,8 +113,8 @@ object RecordingParser {
         return bestPath
     }
 
-    fun resolveRoomRecording(rec: Recording): String? {
-        val client = ConnectClient(rec.host, rec.token)
+    fun resolveRoomRecording(rec: Recording, allowLegacySsl: Boolean = false): String? {
+        val client = ConnectClient(rec.host, rec.token, allowLegacySsl = allowLegacySsl)
         return try {
             val page = client.getText("/${rec.recId}/?proto=true") ?: return null
             val scoId = EVENT_SCO_RE.find(page)?.groupValues?.get(1) ?: return null
@@ -113,10 +128,27 @@ object RecordingParser {
 
 class ConnectClient(
     host: String,
-    private val token: String
+    private val token: String,
+    allowLegacySsl: Boolean = false
 ) {
     private val baseHost = host.trimEnd('/')
-    private val http: OkHttpClient = buildInsecureClient()
+    private val originHost: String = runCatching { URI(baseHost).host.orEmpty() }.getOrDefault("")
+    private val http: OkHttpClient = if (allowLegacySsl) buildLegacySslClient() else buildStandardClient()
+    private val cancelled = AtomicBoolean(false)
+
+    @Volatile
+    private var activeCall: Call? = null
+
+    fun cancel() {
+        cancelled.set(true)
+        activeCall?.cancel()
+    }
+
+    private fun checkNotCancelled() {
+        if (cancelled.get() || Thread.currentThread().isInterrupted) {
+            throw IOException("عملیات توسط کاربر متوقف شد.")
+        }
+    }
 
     private fun fullUrl(path: String): String {
         val p = if (path.startsWith("/")) path else "/$path"
@@ -126,18 +158,65 @@ class ConnectClient(
         return "$u${sep}session=$token"
     }
 
-    private fun request(path: String): Request {
+    private fun buildRequest(url: String, includeSessionCookie: Boolean): Request {
         val builder = Request.Builder()
-            .url(fullUrl(path))
+            .url(url)
             .header("User-Agent", "Mozilla/5.0")
-        if (token.isNotEmpty()) {
+        if (includeSessionCookie && token.isNotEmpty()) {
             builder.header("Cookie", "BREEZESESSION=$token")
         }
         return builder.build()
     }
 
+    private fun executeWithSafeRedirects(path: String, maxRedirects: Int = 5): Response {
+        var currentUrl = fullUrl(path)
+        var hops = 0
+        while (true) {
+            checkNotCancelled()
+            val parsed = currentUrl.toHttpUrlOrNull()
+                ?: throw IOException("آدرس نامعتبر است: $currentUrl")
+            val sameOrigin = parsed.host.equals(originHost, ignoreCase = true)
+            val req = buildRequest(currentUrl, includeSessionCookie = sameOrigin)
+            val call = http.newCall(req)
+            activeCall = call
+            val resp = try {
+                call.execute()
+            } catch (e: SSLException) {
+                throw RuntimeException(
+                    "خطای گواهی SSL سرور (${e.message ?: "TLS"}). اگر از معتبر بودن سرور دانشگاه مطمئن هستید، گزینه «سازگاری با گواهی SSL دانشگاهی» را فعال کنید.",
+                    e
+                )
+            } finally {
+                if (activeCall === call) activeCall = null
+            }
+
+            if (resp.code in setOf(301, 302, 303, 307, 308)) {
+                val loc = resp.header("Location")
+                resp.close()
+                if (loc.isNullOrBlank() || hops >= maxRedirects) {
+                    throw IOException("تعداد تغییر مسیرهای سرور بیش از حد مجاز است.")
+                }
+                val resolved = parsed.resolve(loc)
+                    ?: throw IOException("آدرس تغییر مسیر نامعتبر است.")
+                val targetUri = resolved.toUri()
+                if (!RecordingParser.isSafePublicHost(targetUri)) {
+                    throw SecurityException("تغییر مسیر به دامنه غیرمجاز مسدود شد: ${targetUri.host}")
+                }
+                // Strip session query parameter if redirecting to a different host
+                currentUrl = if (!resolved.host.equals(originHost, ignoreCase = true) && resolved.queryParameter("session") != null) {
+                    resolved.newBuilder().removeAllQueryParameters("session").build().toString()
+                } else {
+                    resolved.toString()
+                }
+                hops++
+                continue
+            }
+            return resp
+        }
+    }
+
     fun getText(path: String): String? {
-        http.newCall(request(path)).execute().use { resp ->
+        executeWithSafeRedirects(path).use { resp ->
             if (!resp.isSuccessful) return null
             return resp.body?.string()
         }
@@ -148,27 +227,43 @@ class ConnectClient(
         destFile: File,
         onProgress: ((Long, Long) -> Unit)? = null
     ): Boolean {
-        http.newCall(request(path)).execute().use { resp ->
+        executeWithSafeRedirects(path).use { resp ->
             if (!resp.isSuccessful) return false
             val ct = resp.header("Content-Type").orEmpty().lowercase()
             if ("text/html" in ct) return false
             val body = resp.body ?: return false
             val total = body.contentLength()
             destFile.parentFile?.mkdirs()
-            body.byteStream().use { input ->
-                FileOutputStream(destFile).use { out ->
-                    val buf = ByteArray(65536)
-                    var got = 0L
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        out.write(buf, 0, n)
-                        got += n
-                        onProgress?.invoke(got, total)
+            val partFile = File(destFile.parentFile, "${destFile.name}.part")
+            try {
+                body.byteStream().use { input ->
+                    FileOutputStream(partFile).use { out ->
+                        val buf = ByteArray(65536)
+                        var got = 0L
+                        while (true) {
+                            checkNotCancelled()
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                            got += n
+                            onProgress?.invoke(got, total)
+                        }
                     }
                 }
+                if (partFile.length() <= 0L) {
+                    partFile.delete()
+                    return false
+                }
+                if (destFile.exists()) destFile.delete()
+                if (!partFile.renameTo(destFile)) {
+                    partFile.copyTo(destFile, overwrite = true)
+                    partFile.delete()
+                }
+                return destFile.length() > 0L
+            } catch (e: Exception) {
+                partFile.delete()
+                throw e
             }
-            return destFile.length() > 0
         }
     }
 
@@ -181,8 +276,10 @@ class ConnectClient(
         val path = "/$recId/output/$recId.zip?download=zip"
         var lastError: Exception? = null
         for (attempt in 1..attempts) {
+            checkNotCancelled()
+            val partZip = File(destZip.parentFile, "${destZip.name}.part")
             try {
-                http.newCall(request(path)).execute().use { resp ->
+                executeWithSafeRedirects(path).use { resp ->
                     if (resp.code != 200) {
                         throw RuntimeException("دانلود پکیج ناموفق بود (HTTP ${resp.code}). ممکن است لینک منقضی شده باشد.")
                     }
@@ -190,11 +287,12 @@ class ConnectClient(
                     val total = body.contentLength()
                     destZip.parentFile?.mkdirs()
                     body.byteStream().use { input ->
-                        FileOutputStream(destZip).use { out ->
+                        FileOutputStream(partZip).use { out ->
                             val buf = ByteArray(65536)
                             var got = 0L
                             var checkedHeader = false
                             while (true) {
+                                checkNotCancelled()
                                 val n = input.read(buf)
                                 if (n <= 0) break
                                 if (!checkedHeader) {
@@ -209,12 +307,24 @@ class ConnectClient(
                             }
                         }
                     }
+                    if (destZip.exists()) destZip.delete()
+                    if (!partZip.renameTo(destZip)) {
+                        partZip.copyTo(destZip, overwrite = true)
+                        partZip.delete()
+                    }
                     return destZip
                 }
             } catch (e: Exception) {
+                partZip.delete()
                 lastError = e
-                if (e is RuntimeException && e.message?.contains("HTTP") == true) throw e
-                if (e is RuntimeException && e.message?.contains("معتبر نیست") == true) throw e
+                if (cancelled.get() || Thread.currentThread().isInterrupted) throw e
+                if (e is SecurityException) throw e
+                if (e is RuntimeException && (
+                        e.message?.contains("HTTP") == true ||
+                        e.message?.contains("معتبر نیست") == true ||
+                        e.message?.contains("SSL") == true
+                    )
+                ) throw e
                 if (attempt < attempts) {
                     Thread.sleep(2000L * attempt)
                 }
@@ -224,7 +334,17 @@ class ConnectClient(
     }
 
     companion object {
-        private fun buildInsecureClient(): OkHttpClient {
+        private fun buildStandardClient(): OkHttpClient {
+            return OkHttpClient.Builder()
+                .connectTimeout(25, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+        }
+
+        private fun buildLegacySslClient(): OkHttpClient {
             val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
                 override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
                 override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
@@ -239,7 +359,8 @@ class ConnectClient(
                 .connectTimeout(25, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
-                .followRedirects(true)
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .build()
         }
     }

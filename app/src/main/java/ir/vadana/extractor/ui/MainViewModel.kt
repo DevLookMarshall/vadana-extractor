@@ -3,8 +3,9 @@ package ir.vadana.extractor.ui
 import android.app.Application
 import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
+import ir.vadana.extractor.core.AndroidFfmpegRunner
 import ir.vadana.extractor.core.ConnectClient
+import ir.vadana.extractor.core.FileSafety
 import ir.vadana.extractor.core.OutputMode
 import ir.vadana.extractor.core.RecordingParser
 import ir.vadana.extractor.core.SlidesExtractor
@@ -14,15 +15,15 @@ import ir.vadana.extractor.core.TimelineAndAudio
 import ir.vadana.extractor.core.VideoEngine
 import ir.vadana.extractor.core.VideoQuality
 import ir.vadana.extractor.core.WhiteboardEngine
+import ir.vadana.extractor.core.WhiteboardParser
 import ir.vadana.extractor.service.ExtractionService
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipFile
 
 data class UiState(
@@ -31,6 +32,7 @@ data class UiState(
     val showNameSheet: Boolean = false,
     val mode: OutputMode = OutputMode.SMART_ALL,
     val smartIncludeSeparateAudio: Boolean = false,
+    val allowLegacySsl: Boolean = false,
     val quality: VideoQuality = VideoQuality.HD_720,
     val isRunning: Boolean = false,
     val statusText: String = "لینک ضبط‌شده وادانا را وارد کنید",
@@ -45,7 +47,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    private var currentJob: Job? = null
+    @Volatile
+    private var activeClient: ConnectClient? = null
+    private val cancelRequested = AtomicBoolean(false)
     private val timeFmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
 
     private val outputRoot: File
@@ -95,6 +99,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openNameSheetIfValid() {
+        if (_state.value.isRunning) return
         val rawUrl = _state.value.url.trim()
         if (rawUrl.isEmpty()) {
             _state.update { it.copy(error = "لطفاً ابتدا لینک کلاس را وارد کنید.") }
@@ -125,6 +130,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(smartIncludeSeparateAudio = enabled) }
     }
 
+    fun onAllowLegacySslChange(enabled: Boolean) {
+        _state.update { it.copy(allowLegacySsl = enabled) }
+    }
+
     fun onQualityChange(quality: VideoQuality) {
         _state.update { it.copy(quality = quality) }
     }
@@ -142,17 +151,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(outputFiles = files) }
     }
 
-    fun sanitizeFileName(raw: String, fallback: String): String {
-        val cleaned = raw.trim()
-            .replace(Regex("""[/\\:*?"<>|]"""), "_")
-            .replace(Regex("""\s+"""), " ")
-            .trim('.')
-            .trim()
-            .take(80)
-        return cleaned.ifEmpty { fallback }
+    fun sanitizeFileName(raw: String, fallback: String): String =
+        WhiteboardParser.sanitizeFileName(raw, fallback)
+
+    private fun checkCancelled() {
+        if (cancelRequested.get() || Thread.currentThread().isInterrupted) {
+            throw CancellationException("Cancelled by user")
+        }
     }
 
     fun startExtraction(customFileName: String? = null) {
+        if (_state.value.isRunning) return
         val rawUrl = _state.value.url.trim()
         if (rawUrl.isEmpty()) {
             _state.update { it.copy(error = "لطفاً لینک کلاس را وارد کنید.") }
@@ -160,7 +169,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val parsed = try {
             RecordingParser.parseRecordingUrl(rawUrl)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             _state.update { it.copy(error = "فرمت لینک معتبر نیست.") }
             return
         }
@@ -172,28 +181,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         val mode = _state.value.mode
         val quality = _state.value.quality
+        val allowLegacySsl = _state.value.allowLegacySsl
+        val includeSepAudio = _state.value.smartIncludeSeparateAudio
         val chosenName = customFileName ?: _state.value.customName
 
-        currentJob?.cancel()
-        currentJob = viewModelScope.launch(Dispatchers.IO) {
-            _state.update {
-                it.copy(
-                    showNameSheet = false,
-                    isRunning = true,
-                    error = null,
-                    logs = emptyList(),
-                    progress = 2,
-                    statusText = "بررسی لینک کلاس..."
-                )
-            }
-            log("START mode=${mode.name} quality=${quality.name}")
+        cancelRequested.set(false)
+        _state.update {
+            it.copy(
+                showNameSheet = false,
+                isRunning = true,
+                error = null,
+                smartSummary = null,
+                logs = emptyList(),
+                progress = 2,
+                statusText = "بررسی لینک کلاس..."
+            )
+        }
+
+        ExtractionService.launchInService(ctx, "شروع دانلود از وادانا...") {
+            log("START mode=${mode.name} quality=${quality.name} strictTls=${!allowLegacySsl}")
             log("URL host=${parsed.host} recId=${parsed.recId} hasToken=${parsed.token.isNotEmpty()}")
-            ExtractionService.start(ctx, "شروع دانلود از وادانا...")
 
             val workDir = File(ctx.cacheDir, "work_${parsed.recId}_${System.currentTimeMillis()}").apply { mkdirs() }
+            val inProgressOutputs = mutableListOf<File>()
+
             try {
+                FileSafety.ensureFreeSpace(outputRoot)
+                FileSafety.ensureFreeSpace(workDir)
+
                 var rec = parsed
-                val client = ConnectClient(rec.host, rec.token)
+                val client = ConnectClient(rec.host, rec.token, allowLegacySsl = allowLegacySsl)
+                activeClient = client
 
                 val zipFile = File(workDir, "${rec.recId}.zip")
                 updateProgress("در حال دانلود پکیج کلاس...", 5)
@@ -217,8 +235,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     client.downloadPackage(rec.recId, zipFile, onProgress = dlProgress)
                 } catch (e: Exception) {
+                    checkCancelled()
+                    if (e.message?.contains("SSL") == true) throw e
                     log("Direct ZIP failed: ${e.message}. Trying room resolve...")
-                    val resolved = RecordingParser.resolveRoomRecording(rec)
+                    val resolved = RecordingParser.resolveRoomRecording(rec, allowLegacySsl = allowLegacySsl)
                     if (resolved != null && resolved != rec.recId) {
                         log("Resolved room -> recId=$resolved")
                         rec = rec.copy(recId = resolved)
@@ -228,22 +248,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         throw e
                     }
                 }
+                checkCancelled()
                 log("ZIP downloaded: ${String.format(java.util.Locale.US, "%.2f", zipFile.length() / (1024.0 * 1024.0))} MB")
 
                 val baseName = sanitizeFileName(chosenName, rec.recId)
                 val sessionOutDir = File(outputRoot, baseName).apply { mkdirs() }
 
                 ZipFile(zipFile).use { zf ->
+                    FileSafety.validateZip(zf)
                     val entryNames = zf.entries().asSequence().map { it.name }.toList()
                     val flvCount = entryNames.count { it.endsWith(".flv", true) }
                     val ftCount = entryNames.count { it.startsWith("ftcontent", true) && it.endsWith(".xml", true) }
-                    log("ZIP entries=${entryNames.size}, flv=$flvCount, ftcontent=$ftCount, hasIdx=${"indexstream.xml" in entryNames}")
+                    log("ZIP validated: entries=${entryNames.size}, flv=$flvCount, ftcontent=$ftCount, hasIdx=${"indexstream.xml" in entryNames}")
 
                     when (mode) {
                         OutputMode.SMART_ALL -> {
-                            val includeSepAudio = _state.value.smartIncludeSeparateAudio
-                            _state.update { it.copy(smartSummary = null) }
-                            // 1) Raw slides / PDFs
+                            checkCancelled()
                             updateProgress("دانلود هوشمند (۱/۳): بررسی فایل‌های PDF خام...", 22)
                             val rawSlides = runCatching {
                                 SlidesExtractor.downloadSlides(client, zf, sessionOutDir) { d, tot ->
@@ -254,25 +274,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             rawSlides.forEach { exportToPublicDownloads(it) }
                             val pdfPaths = rawSlides.filter { it.extension.equals("pdf", true) }
 
-                            // 2) Handwritten whiteboard PDF
+                            checkCancelled()
                             updateProgress("دانلود هوشمند (۲/۳): ساخت PDF دست‌نویس وایت‌بورد...", 30)
                             var wbErr: String? = null
+                            val wbOut = FileSafety.uniqueFile(sessionOutDir, "${baseName}_whiteboard.pdf")
+                            inProgressOutputs += wbOut
                             val wbFile = try {
-                                val wbOut = File(sessionOutDir, "${baseName}_whiteboard.pdf")
                                 WhiteboardEngine.makePdf(zf, wbOut, pdfPaths = pdfPaths)?.also {
+                                    inProgressOutputs.remove(wbOut)
                                     exportToPublicDownloads(it)
                                 }
                             } catch (e: Exception) {
+                                wbOut.delete()
+                                checkCancelled()
                                 wbErr = e.message
                                 log("Smart WB error: ${e.message}")
                                 null
                             }
 
-                            // 3) Full synced video
+                            checkCancelled()
                             updateProgress("دانلود هوشمند (۳/۳): ساخت فیلم کامل کلاس...", 38)
                             var videoErr: String? = null
+                            val mp4Out = FileSafety.uniqueFile(sessionOutDir, "${baseName}_video.mp4")
+                            inProgressOutputs += mp4Out
                             val videoFile = try {
-                                val mp4Out = File(sessionOutDir, "${baseName}_video.mp4")
                                 VideoEngine.makeFullVideo(
                                     zf = zf,
                                     workDir = File(workDir, "smart_video"),
@@ -283,14 +308,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     val mapped = (38 + ((rawPct - 25).coerceAtLeast(0) * 56 / 75)).coerceIn(38, 94)
                                     log("[$mapped%] $stage")
                                     updateProgress("دانلود هوشمند (۳/۳): $stage", mapped)
-                                }?.also { exportToPublicDownloads(it) }
+                                }?.also {
+                                    inProgressOutputs.remove(mp4Out)
+                                    exportToPublicDownloads(it)
+                                }
                             } catch (e: Exception) {
+                                mp4Out.delete()
+                                checkCancelled()
                                 videoErr = e.message
                                 log("Smart Video error: ${e.message}")
                                 null
                             }
 
-                            // 4) Standalone audio: ONLY if no video OR user explicitly checked separate M4A
+                            checkCancelled()
                             var audioErr: String? = null
                             var audioFile: File? = null
                             val hasAudioStream = TimelineAndAudio.mainAudioSegments(zf, minBytes = 50_000L).isNotEmpty()
@@ -298,12 +328,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
                             if (videoFile == null || includeSepAudio) {
                                 updateProgress("استخراج فایل صوتی مستقل (M4A)...", 95)
+                                val audioOut = FileSafety.uniqueFile(sessionOutDir, "${baseName}_audio.m4a")
+                                inProgressOutputs += audioOut
                                 audioFile = try {
-                                    val audioOut = File(sessionOutDir, "${baseName}_audio.m4a")
                                     TimelineAndAudio.extractAudio(zf, File(workDir, "smart_audio"), audioOut)?.also {
+                                        inProgressOutputs.remove(audioOut)
                                         exportToPublicDownloads(it)
                                     }
                                 } catch (e: Exception) {
+                                    audioOut.delete()
+                                    checkCancelled()
                                     audioErr = e.message
                                     log("Smart Audio error: ${e.message}")
                                     null
@@ -353,11 +387,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 log("BG slides skipped: ${e.message}")
                                 emptyList()
                             }
+                            checkCancelled()
                             updateProgress("در حال ساخت PDF وایت‌بورد...", 55)
                             val pdfFileName = if (chosenName.isNotBlank()) "$baseName.pdf" else "${rec.recId}_whiteboard.pdf"
-                            val outPdf = File(sessionOutDir, pdfFileName)
+                            val outPdf = FileSafety.uniqueFile(sessionOutDir, pdfFileName)
+                            inProgressOutputs += outPdf
                             val res = WhiteboardEngine.makePdf(zf, outPdf, pdfPaths = pdfs)
                                 ?: throw RuntimeException("محتوای وایت‌بوردی در این کلاس یافت نشد.")
+                            inProgressOutputs.remove(outPdf)
                             exportToPublicDownloads(res)
                             log("Whiteboard PDF ready: Downloads/VadanaExtractor/${res.name}")
                             updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
@@ -366,10 +403,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         OutputMode.AUDIO -> {
                             updateProgress("در حال استخراج صدای کلاس...", 35)
                             val audioFileName = if (chosenName.isNotBlank()) "$baseName.m4a" else "${rec.recId}_audio.m4a"
-                            val outAudio = File(sessionOutDir, audioFileName)
+                            val outAudio = FileSafety.uniqueFile(sessionOutDir, audioFileName)
+                            inProgressOutputs += outAudio
                             val res = TimelineAndAudio.extractAudio(zf, workDir, outAudio) { fr ->
                                 updateProgress("استخراج صدا...", 35 + (fr * 60).toInt())
                             } ?: throw RuntimeException("فایل صوتی در این کلاس یافت نشد.")
+                            inProgressOutputs.remove(outAudio)
                             exportToPublicDownloads(res)
                             log("Audio ready: Downloads/VadanaExtractor/${res.name}")
                             updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
@@ -388,9 +427,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 log("BG slides error: ${e.message}")
                                 emptyList()
                             }
+                            checkCancelled()
                             log("BG PDFs downloaded: ${pdfs.size}")
                             val mp4FileName = if (chosenName.isNotBlank()) "$baseName.mp4" else "${rec.recId}_${quality.name.lowercase()}.mp4"
-                            val outMp4 = File(sessionOutDir, mp4FileName)
+                            val outMp4 = FileSafety.uniqueFile(sessionOutDir, mp4FileName)
+                            inProgressOutputs += outMp4
                             val res = VideoEngine.makeFullVideo(
                                 zf = zf,
                                 workDir = workDir,
@@ -402,16 +443,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 updateProgress(stage, pct)
                             }
                             if (res == null) {
+                                outMp4.delete()
+                                inProgressOutputs.remove(outMp4)
                                 log("No video content; falling back to audio...")
                                 updateProgress("ویدیو نداشت؛ در حال استخراج صدا...", 60)
                                 val fallbackName = if (chosenName.isNotBlank()) "$baseName.m4a" else "${rec.recId}_audio.m4a"
-                                val fallbackAudio = File(sessionOutDir, fallbackName)
+                                val fallbackAudio = FileSafety.uniqueFile(sessionOutDir, fallbackName)
+                                inProgressOutputs += fallbackAudio
                                 TimelineAndAudio.extractAudio(zf, workDir, fallbackAudio)
                                     ?: throw RuntimeException("محتوای ویدیویی یا صوتی قابل استخراج در این کلاس یافت نشد.")
+                                inProgressOutputs.remove(fallbackAudio)
                                 exportToPublicDownloads(fallbackAudio)
                                 log("Fallback audio saved: Downloads/VadanaExtractor/${fallbackAudio.name}")
                                 updateProgress("ذخیره شد در Downloads/VadanaExtractor/${fallbackAudio.name}", 100)
                             } else {
+                                inProgressOutputs.remove(outMp4)
                                 exportToPublicDownloads(res)
                                 log("MP4 ready: Downloads/VadanaExtractor/${res.name} (${res.length() / (1024 * 1024)} MB)")
                                 updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
@@ -421,7 +467,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 refreshOutputFiles()
                 _state.update { it.copy(isRunning = false, customName = "") }
+            } catch (e: CancellationException) {
+                inProgressOutputs.forEach { if (it.exists()) it.delete() }
+                refreshOutputFiles()
+                _state.update { it.copy(isRunning = false, statusText = "لغو شد", progress = 0) }
             } catch (e: Exception) {
+                inProgressOutputs.forEach { if (it.exists()) it.delete() }
+                if (cancelRequested.get()) {
+                    refreshOutputFiles()
+                    _state.update { it.copy(isRunning = false, statusText = "لغو شد", progress = 0) }
+                    return@launchInService
+                }
                 log("ERROR: ${e.javaClass.simpleName}: ${e.message}")
                 _state.update {
                     it.copy(
@@ -430,8 +486,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         statusText = "عملیات متوقف شد"
                     )
                 }
+                refreshOutputFiles()
             } finally {
-                ExtractionService.stop(ctx)
+                activeClient = null
                 workDir.deleteRecursively()
             }
         }
@@ -470,9 +527,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelExtraction() {
-        com.arthenica.ffmpegkit.FFmpegKit.cancel()
-        currentJob?.cancel()
-        ExtractionService.stop(getApplication())
+        cancelRequested.set(true)
+        activeClient?.cancel()
+        AndroidFfmpegRunner.cancelAll()
+        ExtractionService.cancelActive(getApplication())
         _state.update { it.copy(isRunning = false, statusText = "لغو شد", progress = 0) }
     }
 

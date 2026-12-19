@@ -36,6 +36,10 @@ object AndroidFfmpegRunner : FfmpegRunner {
             0.0
         }
     }
+
+    override fun cancelAll() {
+        runCatching { FFmpegKit.cancel() }
+    }
 }
 
 object TimelineAndAudio {
