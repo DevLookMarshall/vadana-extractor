@@ -9,10 +9,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -73,6 +76,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
@@ -93,8 +97,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -103,6 +112,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -111,6 +121,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import ir.vadana.extractor.core.ExtractionCompletionReport
 import ir.vadana.extractor.core.OutputMode
 import ir.vadana.extractor.core.SmartDownloadSummary
 import ir.vadana.extractor.core.SmartItemState
@@ -330,7 +341,7 @@ private fun ProMaxDesktopShell(
                                 color = t.foreground
                             )
                             Text(
-                                text = "نسخه ۱.۸.۰ • دسکتاپ",
+                                text = "نسخه ۱.۸.۱ • دسکتاپ",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = t.tertiaryForeground
                             )
@@ -435,6 +446,19 @@ private fun ProMaxDesktopShell(
                     )
                 }
             }
+        }
+
+        state.completionReport?.let { report ->
+            DesktopCompletionDialog(
+                report = report,
+                sessionDir = state.lastSessionDir,
+                t = t,
+                onDismiss = controller::dismissCompletionDialog,
+                onOpenLibrary = {
+                    controller.dismissCompletionDialog()
+                    activePage = NavPage.LIBRARY
+                }
+            )
         }
 
         SnackbarHost(
@@ -1104,19 +1128,18 @@ private fun ExtractorWorkspace(
                 }
             }
 
-            // 4. Smart Download Result Summary Card
-            AnimatedVisibility(
-                visible = state.smartSummary != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                state.smartSummary?.let { summary ->
-                    SmartResultCard(
-                        summary = summary,
-                        sessionDir = state.lastSessionDir,
-                        t = t,
-                        onOpenLibrary = onOpenLibrary
-                    )
+            // Compact footer link when user has saved files from last session
+            if (!state.isRunning && state.lastSessionDir != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FlatActionChip("باز کردن پوشه آخرین دانلود", Icons.Rounded.FolderOpen, true, t) {
+                        state.lastSessionDir?.let { openInSystem(it) }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    FlatActionChip("فایل‌های من", Icons.Rounded.FolderCopy, true, t, onOpenLibrary)
                 }
             }
         }
@@ -1124,84 +1147,412 @@ private fun ExtractorWorkspace(
 }
 
 @Composable
-private fun SmartResultCard(
-    summary: SmartDownloadSummary,
+private fun DesktopCompletionSvgBadge(
+    orange: Color,
+    orangeLight: Color,
+    teal: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(76.dp)) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val r = size.minDimension / 2f
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(orange.copy(alpha = 0.28f), orange.copy(alpha = 0f)),
+                center = Offset(cx, cy),
+                radius = r
+            ),
+            radius = r,
+            center = Offset(cx, cy)
+        )
+
+        drawCircle(
+            brush = Brush.linearGradient(
+                colors = listOf(orangeLight, orange, teal),
+                start = Offset(0f, 0f),
+                end = Offset(size.width, size.height)
+            ),
+            radius = r * 0.78f,
+            center = Offset(cx, cy),
+            style = Stroke(width = 2.6.dp.toPx())
+        )
+
+        drawCircle(
+            brush = Brush.linearGradient(
+                colors = listOf(orangeLight, orange),
+                start = Offset(cx - r * 0.5f, cy - r * 0.5f),
+                end = Offset(cx + r * 0.5f, cy + r * 0.5f)
+            ),
+            radius = r * 0.62f,
+            center = Offset(cx, cy)
+        )
+
+        val checkPath = Path().apply {
+            moveTo(cx - r * 0.25f, cy + r * 0.02f)
+            lineTo(cx - r * 0.06f, cy + r * 0.20f)
+            lineTo(cx + r * 0.27f, cy - r * 0.17f)
+        }
+        drawPath(
+            path = checkPath,
+            color = Color.White,
+            style = Stroke(
+                width = 4.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+
+        fun drawSparkle(sx: Float, sy: Float, sr: Float, color: Color) {
+            val star = Path().apply {
+                moveTo(sx, sy - sr)
+                quadraticTo(sx, sy, sx + sr, sy)
+                quadraticTo(sx, sy, sx, sy + sr)
+                quadraticTo(sx, sy, sx - sr, sy)
+                quadraticTo(sx, sy, sx, sy - sr)
+                close()
+            }
+            drawPath(star, color = color)
+        }
+
+        drawSparkle(cx + r * 0.72f, cy - r * 0.62f, r * 0.16f, teal)
+        drawSparkle(cx - r * 0.74f, cy - r * 0.52f, r * 0.12f, orangeLight)
+        drawSparkle(cx + r * 0.78f, cy + r * 0.45f, r * 0.10f, orangeLight)
+        drawCircle(color = teal, radius = 2.4.dp.toPx(), center = Offset(cx - r * 0.68f, cy + r * 0.54f))
+    }
+}
+
+private fun formatDesktopSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+    else -> "$bytes B"
+}
+
+@Composable
+private fun DesktopCompletionDialog(
+    report: ExtractionCompletionReport,
     sessionDir: File?,
     t: ProMaxPalette,
+    onDismiss: () -> Unit,
     onOpenLibrary: () -> Unit
 ) {
-    FlatCard(t = t, borderColor = t.primary.copy(alpha = 0.5f), modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    val orange = t.cta
+    val orangeLight = Color(0xFFF97316)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = t.cardFill,
+            border = BorderStroke(1.5.dp, orange.copy(alpha = 0.85f)),
+            modifier = Modifier
+                .padding(28.dp)
+                .widthIn(min = 480.dp, max = 580.dp)
+                .heightIn(max = 660.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Action Orange -> Teal flat top accent bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(orange, orangeLight, t.primary)
+                            )
+                        )
+                )
+
+                // Scrollable Body
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Icon(Icons.Rounded.CheckCircle, null, tint = t.success, modifier = Modifier.size(22.dp))
-                    Column {
-                        Text("گزارش نهایی دانلود هوشمند", style = MaterialTheme.typography.titleSmall, color = t.foreground)
-                        Text(summary.headline, style = MaterialTheme.typography.bodySmall, color = t.mutedForeground)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (sessionDir != null && sessionDir.exists()) {
-                        FlatActionChip("باز کردن پوشه کلاس", Icons.Rounded.FolderOpen, true, t) {
-                            openInSystem(sessionDir)
+                    // Header with obvious circular orange Close (×) button & SVG emblem
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            onClick = onDismiss,
+                            shape = CircleShape,
+                            color = orange.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, orange.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(36.dp)
+                                .pointerHoverIcon(PointerIcon.Hand)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "بستن پنجره",
+                                    tint = orange,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DesktopCompletionSvgBadge(
+                                orange = orange,
+                                orangeLight = orangeLight,
+                                teal = t.primary
+                            )
+
+                            Surface(
+                                shape = CircleShape,
+                                color = orange.copy(alpha = 0.15f),
+                                border = BorderStroke(1.dp, orange.copy(alpha = 0.55f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, null, tint = orange, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        text = "دانلود با موفقیت انجام شد",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = orange
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = report.headline,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = t.foreground,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
-                    FlatActionChip("فایل‌های من", Icons.Rounded.FolderCopy, true, t, onOpenLibrary)
-                }
-            }
 
-            HorizontalDivider(color = t.border)
+                    // Saved Files List
+                    if (report.savedFiles.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(orange))
+                                    Text(
+                                        text = "فایل‌های آماده‌شده",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = t.foreground
+                                    )
+                                }
+                                Surface(shape = RoundedCornerShape(6.dp), color = t.primaryTint) {
+                                    Text(
+                                        text = "${report.savedFiles.size} فایل",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = t.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                summary.items.forEach { item ->
-                    val (icon, tint, bg) = when (item.state) {
-                        SmartItemState.SAVED -> Triple(Icons.Rounded.CheckCircle, t.success, t.successBg)
-                        SmartItemState.INCLUDED_IN_VIDEO -> Triple(Icons.Rounded.CheckCircle, t.primary, t.infoBg)
-                        SmartItemState.NOT_AVAILABLE -> Triple(Icons.Rounded.Info, t.mutedForeground, t.cardMuted)
-                        SmartItemState.SKIPPED_OFFLINE -> Triple(Icons.Rounded.WarningAmber, t.warning, t.warningBg)
-                        SmartItemState.FAILED -> Triple(Icons.Rounded.ErrorOutline, t.destructive, t.destructiveBg)
+                            report.savedFiles.forEach { file ->
+                                val fileIcon = when (file.extension.lowercase()) {
+                                    "mp4" -> Icons.Rounded.VideoFile
+                                    "m4a", "mp3" -> Icons.Rounded.AudioFile
+                                    else -> Icons.Rounded.Description
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(t.cardMuted)
+                                        .border(1.dp, t.border, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(orange.copy(alpha = 0.15f))
+                                            .border(1.dp, orange.copy(alpha = 0.35f), RoundedCornerShape(9.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(fileIcon, null, tint = orange, modifier = Modifier.size(20.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = file.name,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = t.foreground,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${file.extension.uppercase(Locale.US)} • ${formatDesktopSize(file.length())}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = t.mutedForeground
+                                        )
+                                    }
+                                    if (file.exists()) {
+                                        FlatActionChip("باز کردن", Icons.Rounded.PlayArrow, true, t) {
+                                            openInSystem(file)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
+
+                    // Storage Path Banner
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(bg)
-                            .border(1.dp, t.border, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(orange.copy(alpha = 0.10f))
+                            .border(1.dp, orange.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = t.foreground,
-                            modifier = Modifier.width(185.dp)
-                        )
-                        Text(
-                            text = item.detail,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = t.mutedForeground,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (item.files.size == 1 && item.files.first().exists()) {
-                            FlatActionChip("باز کردن", Icons.Rounded.PlayArrow, true, t) {
-                                openInSystem(item.files.first())
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(orange.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, null, tint = orange, modifier = Modifier.size(20.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "محل ذخیره فایل‌ها",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = orange
+                            )
+                            Text(
+                                text = report.saveLocationLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = t.foreground
+                            )
+                        }
+                    }
+
+                    // Smart Download 4-item breakdown
+                    report.smartSummary?.let { summary ->
+                        HorizontalDivider(color = t.border)
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(
+                                text = "جزئیات کامل محتوای این کلاس",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = t.foreground
+                            )
+                            summary.items.forEach { item ->
+                                val (icon, tint, bg) = when (item.state) {
+                                    SmartItemState.SAVED -> Triple(Icons.Rounded.CheckCircle, t.success, t.successBg)
+                                    SmartItemState.INCLUDED_IN_VIDEO -> Triple(Icons.Rounded.CheckCircle, t.primary, t.infoBg)
+                                    SmartItemState.NOT_AVAILABLE -> Triple(Icons.Rounded.Info, t.mutedForeground, t.cardMuted)
+                                    SmartItemState.SKIPPED_OFFLINE -> Triple(Icons.Rounded.WarningAmber, t.warning, t.warningBg)
+                                    SmartItemState.FAILED -> Triple(Icons.Rounded.ErrorOutline, t.destructive, t.destructiveBg)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(bg)
+                                        .border(1.dp, t.border, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp))
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = t.foreground,
+                                        modifier = Modifier.width(165.dp)
+                                    )
+                                    Text(
+                                        text = item.detail,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = t.mutedForeground,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
+                    }
+                }
+
+                // Sticky Footer Actions
+                HorizontalDivider(color = t.border)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (sessionDir != null && sessionDir.exists()) {
+                        OutlinedButton(
+                            onClick = { openInSystem(sessionDir) },
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, t.primary),
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).height(42.dp)
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, null, tint = t.primary, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("باز کردن پوشه", style = MaterialTheme.typography.labelLarge, color = t.primary)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenLibrary,
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(1.dp, t.border),
+                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).height(42.dp)
+                    ) {
+                        Text("فایل‌های من", style = MaterialTheme.typography.labelLarge, color = t.foreground)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(9.dp),
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = t.onCta),
+                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).height(42.dp)
+                    ) {
+                        Text("متوجه شدم و بستن", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     }
                 }
             }

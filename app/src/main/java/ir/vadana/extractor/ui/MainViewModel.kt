@@ -5,6 +5,7 @@ import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import ir.vadana.extractor.core.AndroidFfmpegRunner
 import ir.vadana.extractor.core.ConnectClient
+import ir.vadana.extractor.core.ExtractionCompletionReport
 import ir.vadana.extractor.core.FileSafety
 import ir.vadana.extractor.core.OutputMode
 import ir.vadana.extractor.core.RecordingParser
@@ -38,6 +39,7 @@ data class UiState(
     val progress: Int = 0,
     val error: String? = null,
     val smartSummary: SmartDownloadSummary? = null,
+    val completionReport: ExtractionCompletionReport? = null,
     val logs: List<String> = emptyList(),
     val outputFiles: List<File> = emptyList()
 )
@@ -121,6 +123,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(showNameSheet = false) }
     }
 
+    fun dismissCompletionDialog() {
+        _state.update { it.copy(completionReport = null) }
+    }
+
     fun onModeChange(mode: OutputMode) {
         _state.update { it.copy(mode = mode) }
     }
@@ -186,6 +192,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 isRunning = true,
                 error = null,
                 smartSummary = null,
+                completionReport = null,
                 logs = emptyList(),
                 progress = 2,
                 statusText = "بررسی لینک کلاس..."
@@ -356,10 +363,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 audioError = audioErr,
                                 audioIncludedInVideo = audioIncludedInVideo
                             )
-                            _state.update { it.copy(smartSummary = summary) }
                             if (summary.items.none { it.state == SmartItemState.SAVED }) {
+                                _state.update { it.copy(smartSummary = summary) }
                                 throw RuntimeException(summary.headline)
                             }
+                            val savedList = buildList {
+                                videoFile?.let { add(it) }
+                                wbFile?.let { add(it) }
+                                addAll(rawSlides)
+                                audioFile?.let { add(it) }
+                            }
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.SMART_ALL,
+                                headline = summary.headline,
+                                savedFiles = savedList,
+                                saveLocationLabel = "Downloads/VadanaExtractor",
+                                saveLocationSubtext = "فایل‌ها در پوشه Downloads گوشی (بخش VadanaExtractor) و لیست فایل‌های پایین برنامه ذخیره شدند.",
+                                smartSummary = summary
+                            )
+                            _state.update { it.copy(smartSummary = summary, completionReport = report) }
                             updateProgress(summary.headline, 100)
                         }
 
@@ -375,6 +397,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             }
                             saved.forEach { exportToPublicDownloads(it) }
                             log("Saved ${saved.size} slides to Downloads/VadanaExtractor/")
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.SLIDES,
+                                headline = "${saved.size} فایل اسلاید و جزوه با موفقیت دانلود شد.",
+                                savedFiles = saved,
+                                saveLocationLabel = "Downloads/VadanaExtractor",
+                                saveLocationSubtext = "فایل‌ها در پوشه Downloads گوشی (بخش VadanaExtractor) ذخیره شدند."
+                            )
+                            _state.update { it.copy(completionReport = report) }
                             updateProgress("ذخیره شد در Downloads/VadanaExtractor (${saved.size} فایل)", 100)
                         }
 
@@ -399,6 +429,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             inProgressOutputs.remove(outPdf)
                             exportToPublicDownloads(res)
                             log("Whiteboard PDF ready: Downloads/VadanaExtractor/${res.name}")
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.WHITEBOARD_PDF,
+                                headline = "PDF دست‌نویس وایت‌بورد کلاس با موفقیت ساخته شد.",
+                                savedFiles = listOf(res),
+                                saveLocationLabel = "Downloads/VadanaExtractor",
+                                saveLocationSubtext = "فایل در پوشه Downloads گوشی (بخش VadanaExtractor) ذخیره شد."
+                            )
+                            _state.update { it.copy(completionReport = report) }
                             updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
                         }
 
@@ -413,6 +451,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             inProgressOutputs.remove(outAudio)
                             exportToPublicDownloads(res)
                             log("Audio ready: Downloads/VadanaExtractor/${res.name}")
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.AUDIO,
+                                headline = "فایل صوتی کامل کلاس با موفقیت استخراج شد.",
+                                savedFiles = listOf(res),
+                                saveLocationLabel = "Downloads/VadanaExtractor",
+                                saveLocationSubtext = "فایل صوتی در پوشه Downloads گوشی (بخش VadanaExtractor) ذخیره شد."
+                            )
+                            _state.update { it.copy(completionReport = report) }
                             updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
                         }
 
@@ -457,11 +503,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 inProgressOutputs.remove(fallbackAudio)
                                 exportToPublicDownloads(fallbackAudio)
                                 log("Fallback audio saved: Downloads/VadanaExtractor/${fallbackAudio.name}")
+                                val report = ExtractionCompletionReport(
+                                    mode = OutputMode.AUDIO,
+                                    headline = "این کلاس محتوای ویدیویی نداشت؛ فایل صوتی کامل استخراج شد.",
+                                    savedFiles = listOf(fallbackAudio),
+                                    saveLocationLabel = "Downloads/VadanaExtractor",
+                                    saveLocationSubtext = "فایل صوتی در پوشه Downloads گوشی (بخش VadanaExtractor) ذخیره شد."
+                                )
+                                _state.update { it.copy(completionReport = report) }
                                 updateProgress("ذخیره شد در Downloads/VadanaExtractor/${fallbackAudio.name}", 100)
                             } else {
                                 inProgressOutputs.remove(outMp4)
                                 exportToPublicDownloads(res)
                                 log("MP4 ready: Downloads/VadanaExtractor/${res.name} (${res.length() / (1024 * 1024)} MB)")
+                                val report = ExtractionCompletionReport(
+                                    mode = OutputMode.VIDEO,
+                                    headline = "ویدیوی کامل کلاس همراه با صدای سینک‌شده آماده شد.",
+                                    savedFiles = listOf(res),
+                                    saveLocationLabel = "Downloads/VadanaExtractor",
+                                    saveLocationSubtext = "ویدیو در پوشه Downloads گوشی (بخش VadanaExtractor) ذخیره شد."
+                                )
+                                _state.update { it.copy(completionReport = report) }
                                 updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
                             }
                         }

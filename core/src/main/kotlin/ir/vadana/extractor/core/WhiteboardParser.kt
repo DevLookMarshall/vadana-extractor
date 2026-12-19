@@ -164,6 +164,15 @@ data class SmartDownloadSummary(
     }
 }
 
+data class ExtractionCompletionReport(
+    val mode: OutputMode,
+    val headline: String,
+    val savedFiles: List<File>,
+    val saveLocationLabel: String,
+    val saveLocationSubtext: String = "",
+    val smartSummary: SmartDownloadSummary? = null
+)
+
 data class PageKey(
     val fidx: Int,
     val boardId: String,

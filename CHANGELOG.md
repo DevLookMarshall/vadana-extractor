@@ -2,7 +2,10 @@
 
 All notable changes to **Vadana Extractor** are documented in this file.
 
-## [Unreleased — `hardening/v1.8.1`]
+## [1.8.1] — 2026-12-19
+### UI & UX
+- **Orange-Accented Completion Dialog (Android & Windows):** Replaced the inline Smart Download summary block with a dedicated modal completion dialog featuring a custom vector/SVG celebration emblem, prominent close (`×`) button, Action Orange accents, exact saved filenames & sizes, storage folder location banner, quick Open/Share actions, and full 4-item Smart Download breakdown.
+
 ### Security & Architecture
 - **HTTPS-Only & Strict TLS Only:** Completely removed all custom `X509TrustManager` / Legacy SSL bypasses; initial recording URLs and redirects strictly require `https://` with standard OkHttp TLS chain & hostname verification.
 - **DNS-Level Private-IP & DNS Rebinding Protection (`IpSafety` + `SafePublicDns`):** Custom OkHttp `Dns` validates every resolved IPv4/IPv6 address (blocking loopback, RFC1918, link-local/metadata, CGNAT, multicast/reserved, IPv6 ULA, IPv4-mapped private, and mixed public+private responses) in the same single lookup used to open the socket — preventing DNS Rebinding and SSRF before any TCP packet or Session token is sent.

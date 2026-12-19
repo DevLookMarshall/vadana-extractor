@@ -19,7 +19,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -32,16 +34,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -79,12 +84,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -112,8 +119,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -121,12 +133,16 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import ir.vadana.extractor.core.ExtractionCompletionReport
 import ir.vadana.extractor.core.OutputMode
 import ir.vadana.extractor.core.RecordingParser
 import ir.vadana.extractor.core.SmartItemState
@@ -280,6 +296,15 @@ fun VadanaAppScreen(
             onConfirm = { name -> vm.startExtraction(name) },
             onUseDefault = { vm.startExtraction("") },
             sanitize = vm::sanitizeFileName
+        )
+    }
+
+    state.completionReport?.let { report ->
+        ExtractionCompletionDialog(
+            report = report,
+            onDismiss = vm::dismissCompletionDialog,
+            onOpenFile = { file -> openFile(context, file) },
+            onShareFile = { file -> shareFile(context, file) }
         )
     }
 
@@ -592,52 +617,6 @@ fun VadanaAppScreen(
                                     onClick = { vm.onModeChange(OutputMode.AUDIO) },
                                     modifier = Modifier.weight(1f)
                                 )
-                            }
-                        }
-
-                        AnimatedVisibility(
-                            visible = state.smartSummary != null,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically()
-                        ) {
-                            state.smartSummary?.let { summary ->
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = cs.surfaceContainer,
-                                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = summary.headline,
-                                            style = ty.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = cs.onSurface
-                                        )
-                                        summary.items.forEach { item ->
-                                            val isPositive = item.state == SmartItemState.SAVED || item.state == SmartItemState.INCLUDED_IN_VIDEO
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (isPositive) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
-                                                    contentDescription = null,
-                                                    tint = if (isPositive) cs.primary else cs.onSurfaceVariant,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Text(
-                                                    text = "${item.label}: ${item.detail}",
-                                                    style = ty.bodySmall,
-                                                    color = cs.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
 
@@ -1267,6 +1246,508 @@ private fun OutputFileRow(
                 colors = IconButtonDefaults.iconButtonColors(contentColor = cs.onSurfaceVariant)
             ) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف فایل", modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompletionSuccessSvgBadge(
+    orange: Color,
+    orangeLight: Color,
+    teal: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(78.dp)) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val r = size.minDimension / 2f
+
+        // Soft outer glow halo (Action Orange)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(orange.copy(alpha = 0.30f), orange.copy(alpha = 0.0f)),
+                center = Offset(cx, cy),
+                radius = r
+            ),
+            radius = r,
+            center = Offset(cx, cy)
+        )
+
+        // Outer crisp vector ring blending Action Orange -> Teal
+        drawCircle(
+            brush = Brush.linearGradient(
+                colors = listOf(orangeLight, orange, teal),
+                start = Offset(0f, 0f),
+                end = Offset(size.width, size.height)
+            ),
+            radius = r * 0.78f,
+            center = Offset(cx, cy),
+            style = Stroke(width = 2.6.dp.toPx())
+        )
+
+        // Core filled badge circle (Action Orange gradient)
+        drawCircle(
+            brush = Brush.linearGradient(
+                colors = listOf(orangeLight, orange),
+                start = Offset(cx - r * 0.5f, cy - r * 0.5f),
+                end = Offset(cx + r * 0.5f, cy + r * 0.5f)
+            ),
+            radius = r * 0.62f,
+            center = Offset(cx, cy)
+        )
+
+        // Crisp SVG-style rounded checkmark path
+        val checkPath = Path().apply {
+            moveTo(cx - r * 0.25f, cy + r * 0.02f)
+            lineTo(cx - r * 0.06f, cy + r * 0.20f)
+            lineTo(cx + r * 0.27f, cy - r * 0.17f)
+        }
+        drawPath(
+            path = checkPath,
+            color = Color.White,
+            style = Stroke(
+                width = 4.2.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+
+        // Helper for 4-point geometric sparkle star
+        fun drawSparkle(sx: Float, sy: Float, sr: Float, color: Color) {
+            val star = Path().apply {
+                moveTo(sx, sy - sr)
+                quadraticTo(sx, sy, sx + sr, sy)
+                quadraticTo(sx, sy, sx, sy + sr)
+                quadraticTo(sx, sy, sx - sr, sy)
+                quadraticTo(sx, sy, sx, sy - sr)
+                close()
+            }
+            drawPath(star, color = color)
+        }
+
+        // Geometric accent sparkles (Teal + Action Orange)
+        drawSparkle(cx + r * 0.72f, cy - r * 0.62f, r * 0.16f, teal)
+        drawSparkle(cx - r * 0.74f, cy - r * 0.52f, r * 0.12f, orangeLight)
+        drawSparkle(cx + r * 0.78f, cy + r * 0.45f, r * 0.10f, orangeLight)
+        drawCircle(color = teal, radius = 2.4.dp.toPx(), center = Offset(cx - r * 0.68f, cy + r * 0.54f))
+    }
+}
+
+private fun formatFileSizeLabel(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+    else -> "$bytes B"
+}
+
+@Composable
+private fun ExtractionCompletionDialog(
+    report: ExtractionCompletionReport,
+    onDismiss: () -> Unit,
+    onOpenFile: (File) -> Unit,
+    onShareFile: (File) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val ty = MaterialTheme.typography
+    val orange = cs.tertiary
+    val orangeLight = Color(0xFFF97316)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = cs.surfaceContainerLow,
+                border = BorderStroke(1.5.dp, orange.copy(alpha = 0.85f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 24.dp)
+                    .widthIn(max = 440.dp)
+                    .heightIn(max = 680.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Top Action Orange -> Teal flat accent bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(orange, orangeLight, cs.primary)
+                                )
+                            )
+                    )
+
+                    // Scrollable content body
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // Top bar with prominent Close (×) button & Vector Celebration Emblem
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Surface(
+                                onClick = onDismiss,
+                                shape = CircleShape,
+                                color = orange.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, orange.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "بستن پنجره",
+                                        tint = orange,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CompletionSuccessSvgBadge(
+                                    orange = orange,
+                                    orangeLight = orangeLight,
+                                    teal = cs.primary
+                                )
+
+                                // Action Orange success pill badge
+                                Surface(
+                                    shape = CircleShape,
+                                    color = orange.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, orange.copy(alpha = 0.55f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = orange,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "دانلود با موفقیت انجام شد",
+                                            style = ty.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = orange
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = report.headline,
+                                    style = ty.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                            }
+                        }
+
+                        // Saved Files List (Name + Size + Type + Quick Open/Share)
+                        if (report.savedFiles.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(orange)
+                                        )
+                                        Text(
+                                            text = "فایل‌های آماده‌شده",
+                                            style = ty.titleSmall,
+                                            color = cs.onSurface
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = cs.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = "${report.savedFiles.size} فایل",
+                                            style = ty.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = cs.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+
+                                report.savedFiles.forEach { file ->
+                                    val fileIcon = when (file.extension.lowercase()) {
+                                        "mp4" -> Icons.Rounded.VideoFile
+                                        "m4a", "mp3" -> Icons.Rounded.AudioFile
+                                        else -> Icons.Rounded.Description
+                                    }
+                                    val extTag = file.extension.uppercase(Locale.US).ifBlank { "FILE" }
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = cs.surfaceContainer,
+                                        border = BorderStroke(1.dp, cs.outlineVariant),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable { onOpenFile(file) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(orange.copy(alpha = 0.15f))
+                                                    .border(1.dp, orange.copy(alpha = 0.35f), RoundedCornerShape(11.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = fileIcon,
+                                                    contentDescription = null,
+                                                    tint = orange,
+                                                    modifier = Modifier.size(21.dp)
+                                                )
+                                            }
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Text(
+                                                    text = file.name,
+                                                    style = ty.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = cs.onSurface,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = extTag,
+                                                        style = ty.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = orange
+                                                    )
+                                                    Text(
+                                                        text = "• ${formatFileSizeLabel(file.length())}",
+                                                        style = ty.bodySmall,
+                                                        color = cs.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = { onShareFile(file) },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Share,
+                                                    contentDescription = "اشتراک‌گذاری",
+                                                    tint = cs.primary,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
+                                            FilledTonalIconButton(
+                                                onClick = { onOpenFile(file) },
+                                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                    containerColor = orange.copy(alpha = 0.18f),
+                                                    contentColor = orange
+                                                ),
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayArrow,
+                                                    contentDescription = "باز کردن فایل",
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Storage Path Banner (Orange + Teal flat accent)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = orange.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, orange.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(orange.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FolderOpen,
+                                        contentDescription = null,
+                                        tint = orange,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = "محل ذخیره فایل‌ها",
+                                        style = ty.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = orange
+                                    )
+                                    Text(
+                                        text = report.saveLocationLabel,
+                                        style = ty.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.onSurface
+                                    )
+                                    if (report.saveLocationSubtext.isNotBlank()) {
+                                        Text(
+                                            text = report.saveLocationSubtext,
+                                            style = ty.bodySmall,
+                                            color = cs.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Full Smart Download 4-item breakdown
+                        report.smartSummary?.let { summary ->
+                            HorizontalDivider(color = cs.outlineVariant)
+                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text(
+                                    text = "جزئیات کامل محتوای این کلاس",
+                                    style = ty.titleSmall,
+                                    color = cs.onSurface
+                                )
+                                summary.items.forEach { item ->
+                                    val isPositive = item.state == SmartItemState.SAVED ||
+                                        item.state == SmartItemState.INCLUDED_IN_VIDEO
+                                    val rowBg = if (isPositive) {
+                                        cs.primaryContainer.copy(alpha = 0.35f)
+                                    } else {
+                                        cs.surfaceContainer
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(rowBg)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (isPositive) cs.primary.copy(alpha = 0.35f) else cs.outlineVariant,
+                                                shape = RoundedCornerShape(11.dp)
+                                            )
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPositive) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
+                                            contentDescription = null,
+                                            tint = if (isPositive) cs.primary else cs.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .padding(top = 2.dp)
+                                                .size(17.dp)
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = item.label,
+                                                style = ty.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = cs.onSurface
+                                            )
+                                            Text(
+                                                text = item.detail,
+                                                style = ty.bodySmall,
+                                                color = cs.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Sticky Footer Action Bar
+                    HorizontalDivider(color = cs.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (report.savedFiles.size == 1) {
+                            OutlinedButton(
+                                onClick = {
+                                    val f = report.savedFiles.first()
+                                    onDismiss()
+                                    onOpenFile(f)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, cs.primary),
+                                modifier = Modifier.weight(1f).height(46.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("باز کردن فایل", style = ty.labelLarge, color = cs.primary, maxLines = 1)
+                            }
+                        }
+                        Button(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = orange,
+                                contentColor = cs.onTertiary
+                            ),
+                            modifier = Modifier.weight(1f).height(46.dp)
+                        ) {
+                            Text(
+                                text = "متوجه شدم و بستن",
+                                style = ty.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
         }
     }
