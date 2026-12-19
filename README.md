@@ -4,7 +4,7 @@
 
 اپلیکیشن **کراس‌پلتفرم (ویندوز + اندروید)** برای تبدیل کلاس‌های ضبط‌شده **وادانا (دانشگاه آزاد)** و **Adobe Connect** به ویدیوی سینک‌شده `MP4`، فایل `PDF` دست‌نویس وایت‌بورد، اسلایدها و جزوه‌های خام و صوت مستقل کلاس — کاملاً روی دستگاه خودتان و بدون نیاز به سرور واسط.
 
-[![نسخه](https://img.shields.io/badge/Release-v1.8.3-0D9488?style=flat-square)](https://github.com/coldmehti/vadana-extractor/releases/latest)
+[![نسخه](https://img.shields.io/badge/Release-v1.9.0-0D9488?style=flat-square)](https://github.com/coldmehti/vadana-extractor/releases/latest)
 [![ویندوز](https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64)-0078D6?style=flat-square)](https://github.com/coldmehti/vadana-extractor/releases/latest)
 [![اندروید](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3DDC84?style=flat-square)](https://github.com/coldmehti/vadana-extractor/releases/latest)
 [![لایسنس](https://img.shields.io/badge/License-MIT-EA580C?style=flat-square)](LICENSE)

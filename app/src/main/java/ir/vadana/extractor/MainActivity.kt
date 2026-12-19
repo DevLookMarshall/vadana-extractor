@@ -20,6 +20,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,6 +77,7 @@ import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VideoFile
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -127,8 +129,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -167,7 +171,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val systemDark = isSystemInDarkTheme()
             var darkTheme by rememberSaveable { mutableStateOf(systemDark) }
-            VadanaProMaxTheme(darkTheme = darkTheme) {
+            VadanaTheme(darkTheme = darkTheme) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     VadanaAppScreen(
                         darkTheme = darkTheme,
@@ -200,11 +204,10 @@ private val VadanaAndroidTypography = Typography(
 )
 
 @Composable
-private fun VadanaProMaxTheme(
+private fun VadanaTheme(
     darkTheme: Boolean,
     content: @Composable () -> Unit
 ) {
-    // ui-ux-pro-max Design System: Flat Design — Teal Focus + Action Orange
     val colorScheme = if (darkTheme) {
         darkColorScheme(
             primary = Color(0xFF2DD4BF),
@@ -281,6 +284,7 @@ fun VadanaAppScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var logsExpanded by rememberSaveable { mutableStateOf(false) }
+    var showGuideDialog by rememberSaveable { mutableStateOf(false) }
 
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
@@ -297,6 +301,10 @@ fun VadanaAppScreen(
             onUseDefault = { vm.startExtraction("") },
             sanitize = vm::sanitizeFileName
         )
+    }
+
+    if (showGuideDialog) {
+        VadanaGuideDialog(onDismiss = { showGuideDialog = false })
     }
 
     state.completionReport?.let { report ->
@@ -319,7 +327,7 @@ fun VadanaAppScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Flat Design Header with Brand Icon + Theme Toggle
+            // Header with Brand Logo + Orange Guide Pill + Theme Toggle
             item {
                 Row(
                     modifier = Modifier
@@ -330,49 +338,92 @@ fun VadanaAppScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(cs.primary),
-                            contentAlignment = Alignment.Center
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .border(
+                                    width = 1.4.dp,
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(cs.primary, Color(0xFFF97316), cs.tertiary)
+                                    ),
+                                    shape = RoundedCornerShape(13.dp)
+                                )
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Movie,
-                                contentDescription = null,
-                                tint = cs.onPrimary,
-                                modifier = Modifier.size(24.dp)
+                            Image(
+                                painter = painterResource(id = R.drawable.brand_logo),
+                                contentDescription = "لوگوی استخراج‌گر وادانا",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "استخراج‌گر وادانا",
-                                style = ty.titleLarge,
-                                color = cs.onBackground
+                                style = ty.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "ویدیو، PDF دست‌نویس، اسلاید و صوت کلاس",
-                                style = ty.bodySmall,
-                                color = cs.onSurfaceVariant
+                                text = "ویدیو، PDF، اسلاید و صوت",
+                                style = ty.labelSmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    FilledTonalIconButton(
-                        onClick = onToggleTheme,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = cs.surfaceContainer,
-                            contentColor = cs.primary
-                        ),
-                        modifier = Modifier.size(48.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = if (darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = "تغییر تم روشن و تاریک"
-                        )
+                        Surface(
+                            onClick = { showGuideDialog = true },
+                            shape = RoundedCornerShape(13.dp),
+                            color = cs.tertiary.copy(alpha = 0.16f),
+                            border = BorderStroke(1.4.dp, cs.tertiary),
+                            modifier = Modifier.height(42.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                GuideSvgIcon(
+                                    orange = cs.tertiary,
+                                    orangeLight = Color(0xFFF97316),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "راهنما",
+                                    style = ty.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.tertiary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        FilledTonalIconButton(
+                            onClick = onToggleTheme,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = cs.surfaceContainer,
+                                contentColor = cs.primary
+                            ),
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = "تغییر تم روشن و تاریک",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1744,6 +1795,332 @@ private fun ExtractionCompletionDialog(
                                 style = ty.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideSvgIcon(
+    orange: Color,
+    orangeLight: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val r = size.minDimension * 0.44f
+
+        // Crisp circular gradient ring
+        drawCircle(
+            brush = Brush.linearGradient(
+                colors = listOf(orangeLight, orange),
+                start = Offset(0f, 0f),
+                end = Offset(w, h)
+            ),
+            radius = r,
+            center = Offset(cx, cy),
+            style = Stroke(width = size.minDimension * 0.11f)
+        )
+
+        // Geometric question mark arc + stem
+        val qPath = Path().apply {
+            moveTo(cx - r * 0.30f, cy - r * 0.18f)
+            cubicTo(
+                cx - r * 0.30f, cy - r * 0.56f,
+                cx + r * 0.34f, cy - r * 0.56f,
+                cx + r * 0.32f, cy - r * 0.16f
+            )
+            cubicTo(
+                cx + r * 0.30f, cy + r * 0.06f,
+                cx, cy + r * 0.06f,
+                cx, cy + r * 0.24f
+            )
+        }
+        drawPath(
+            path = qPath,
+            color = orange,
+            style = Stroke(
+                width = size.minDimension * 0.11f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+
+        // Question dot
+        drawCircle(
+            color = orangeLight,
+            radius = size.minDimension * 0.065f,
+            center = Offset(cx, cy + r * 0.49f)
+        )
+    }
+}
+
+private data class GuideStepInfo(
+    val number: String,
+    val title: String,
+    val description: String,
+    val drawableRes: Int,
+    val warningNote: String? = null
+)
+
+@Composable
+private fun VadanaGuideDialog(
+    onDismiss: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val ty = MaterialTheme.typography
+    val orange = cs.tertiary
+    val orangeLight = Color(0xFFF97316)
+
+    val steps = remember {
+        listOf(
+            GuideStepInfo(
+                number = "۱",
+                title = "انتخاب درس در سامانه وادانا",
+                description = "فیلترشکن (VPN) را خاموش کنید، وارد پنل وادانا شوید و از لیست دروس، روی نام درس موردنظر بزنید.",
+                drawableRes = R.drawable.guide_step_1
+            ),
+            GuideStepInfo(
+                number = "۲",
+                title = "ورود به بخش «مشاهده آرشیو جلسات»",
+                description = "در صفحه درس، زیر کادر ورود به کلاس آنلاین، روی لینک آبی «مشاهده آرشیو جلسات» بزنید.",
+                drawableRes = R.drawable.guide_step_2
+            ),
+            GuideStepInfo(
+                number = "۳",
+                title = "انتخاب تب «آرشیو جلسات» و کلیک روی «مشاهده»",
+                description = "مطمئن شوید تب آبی «آرشیو جلسات» فعال است؛ سپس روبه‌روی جلسه دلخواه روی گزینه «مشاهده» بزنید.",
+                drawableRes = R.drawable.guide_step_3
+            ),
+            GuideStepInfo(
+                number = "۴",
+                title = "صبر برای باز شدن Adobe Connect و کپی لینک نهایی",
+                description = "بعد از زدن «مشاهده»، چند ثانیه صبر کنید تا صفحه Adobe Connect لود شود و نوار آدرس بالای مرورگر به لینک آدوبی (مثل vadavc13.ec.iau.ir/...) تغییر کند؛ سپس همین لینک را کپی کرده و در برنامه جای‌گذاری کنید.",
+                drawableRes = R.drawable.guide_step_4,
+                warningNote = "نکته بسیار مهم: در ثانیه‌های اول آدرس بالای مرورگر هنوز لینک وادانا (vadana.../view_recording.php) است! عجله نکنید — چند ثانیه صبر کنید تا به صفحه Adobe Connect (دارای vadavc مثل vadavc13) منتقل شود و دقیقاً همان لینک آدوبی را کپی کنید."
+            )
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = cs.surfaceContainerLow,
+                border = BorderStroke(1.5.dp, orange.copy(alpha = 0.85f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 20.dp)
+                    .widthIn(max = 460.dp)
+                    .heightIn(max = 720.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Action Orange -> Teal top bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(orange, orangeLight, cs.primary)
+                                )
+                            )
+                    )
+
+                    // Sticky Header
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(orange.copy(alpha = 0.16f))
+                                    .border(1.dp, orange.copy(alpha = 0.5f), RoundedCornerShape(11.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                GuideSvgIcon(
+                                    orange = orange,
+                                    orangeLight = orangeLight,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "راهنمای دریافت لینک کلاس",
+                                    style = ty.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.onSurface
+                                )
+                                Text(
+                                    text = "در ۴ مرحله ساده لینک Adobe Connect را بگیرید",
+                                    style = ty.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onDismiss,
+                            shape = CircleShape,
+                            color = orange.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, orange.copy(alpha = 0.55f)),
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "بستن راهنما",
+                                    tint = orange,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant)
+
+                    // Scrollable 4-Step Guide Content
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        steps.forEach { step ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = cs.surfaceContainer,
+                                border = BorderStroke(
+                                    width = if (step.warningNote != null) 1.5.dp else 1.dp,
+                                    color = if (step.warningNote != null) orange.copy(alpha = 0.7f) else cs.outlineVariant
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(orange),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = step.number,
+                                                style = ty.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = cs.onTertiary
+                                            )
+                                        }
+                                        Text(
+                                            text = step.title,
+                                            style = ty.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = cs.onSurface
+                                        )
+                                    }
+
+                                    Text(
+                                        text = step.description,
+                                        style = ty.bodySmall,
+                                        color = cs.onSurfaceVariant
+                                    )
+
+                                    if (step.warningNote != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = orange.copy(alpha = 0.14f),
+                                            border = BorderStroke(1.dp, orange.copy(alpha = 0.65f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.WarningAmber,
+                                                    contentDescription = null,
+                                                    tint = orange,
+                                                    modifier = Modifier
+                                                        .padding(top = 2.dp)
+                                                        .size(18.dp)
+                                                )
+                                                Text(
+                                                    text = step.warningNote,
+                                                    style = ty.bodySmall,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = cs.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .border(1.dp, cs.outlineVariant, RoundedCornerShape(12.dp))
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = step.drawableRes),
+                                            contentDescription = step.title,
+                                            contentScale = ContentScale.FillWidth,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Sticky Footer
+                    HorizontalDivider(color = cs.outlineVariant)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Button(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = orange,
+                                contentColor = cs.onTertiary
+                            ),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Text(
+                                text = "متوجه شدم",
+                                style = ty.labelLarge,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }

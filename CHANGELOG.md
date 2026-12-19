@@ -2,6 +2,10 @@
 
 All notable changes to **Vadana Extractor** are documented in this file.
 
+## [1.9.0] — 2026-12-19
+- **New Brand Icon & Header (Android & Windows):** Replaced the default launcher icon and header badge with a custom Teal + Action Orange geometric `V` monogram icon (adaptive Android icon + multi-resolution Windows `.ico`).
+- **Interactive 4-Step Visual Guide (`راهنما`):** Added a high-contrast Action Orange `راهنما` pill button with a custom vector icon in the header opening a 4-step visual tutorial with compressed screenshots explaining how to locate and copy the final Adobe Connect (`vadavc*`) recording link.
+
 ## [1.8.3] — 2026-12-19
 - **Much Faster Android Installation & Smaller APK:** Enabled R8 code shrinking (`isMinifyEnabled = true`) and resource shrinking (`isShrinkResources = true`) with dedicated `proguard-rules.pro` (eliminating ~10,000+ unused `material-icons-extended` DEX classes that slowed down Android `dex2oat` installation), and added a lightweight `VadanaExtractor-arm64.apk` (`arm64-v8a`) build alongside the universal `VadanaExtractor.apk`.
 
@@ -33,7 +37,7 @@ All notable changes to **Vadana Extractor** are documented in this file.
 - Highlighted active mode cards and quality pills in Action Orange with check/radio indicators.
 
 ## [1.7.0] — 2026-12-18
-- Cross-platform UI redesign using `ui-ux-pro-max` Flat Design (Teal Focus + Action Orange) and bundled **Vazirmatn** Persian typography across Android and Windows.
+- Cross-platform UI redesign with Teal Focus + Action Orange flat design and bundled **Vazirmatn** Persian typography across Android and Windows.
 
 ## [1.6.0] — 2026-12-17
 - Added **Smart Download (`SMART_ALL`)** with per-item summary report for Android and Windows.
