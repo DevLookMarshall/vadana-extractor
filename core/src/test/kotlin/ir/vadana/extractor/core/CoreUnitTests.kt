@@ -1,15 +1,19 @@
 package ir.vadana.extractor.core
 
 import com.sun.net.httpserver.HttpServer
+import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -234,6 +238,81 @@ class CoreUnitTests {
         } finally {
             server.stop(0)
             tmpDir.deleteRecursively()
+        }
+    }
+
+    private fun staticDns(addresses: List<InetAddress>): Dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> = addresses
+    }
+
+    @Test
+    fun safePublicDnsRejectsAllNonPublicRangesAndMixedResponses() {
+        val blockedIps = listOf(
+            "127.0.0.1",
+            "10.0.0.5",
+            "172.16.0.1",
+            "192.168.1.50",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "224.0.0.1",
+            "::1",
+            "fc00::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.1.1"
+        )
+        for (ip in blockedIps) {
+            val safeDns = SafePublicDns(staticDns(listOf(InetAddress.getByName(ip))))
+            assertFailsWith<SecurityException>("Expected SafePublicDns to block $ip") {
+                safeDns.lookup("looks-public.example.com")
+            }
+        }
+
+        // Mixed DNS response (1 public + 1 private) must also be rejected completely
+        val mixedDns = SafePublicDns(
+            staticDns(listOf(InetAddress.getByName("93.184.216.34"), InetAddress.getByName("192.168.1.1")))
+        )
+        assertFailsWith<SecurityException> {
+            mixedDns.lookup("rebind.example.com")
+        }
+
+        // Pure public IP response succeeds and returns the exact resolved InetAddress list
+        val pubAddr = InetAddress.getByName("93.184.216.34")
+        val okDns = SafePublicDns(staticDns(listOf(pubAddr)))
+        assertEquals(listOf(pubAddr), okDns.lookup("vadavc13.ec.iau.ir"))
+    }
+
+    @Test
+    fun connectClientBlocksDomainResolvingToPrivateIpBeforeAnyConnection() {
+        val connectionsReceived = AtomicInteger(0)
+        val listener = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        val acceptThread = thread(isDaemon = true) {
+            runCatching {
+                while (!listener.isClosed) {
+                    val s = listener.accept()
+                    connectionsReceived.incrementAndGet()
+                    s.close()
+                }
+            }
+        }
+
+        try {
+            // Public-looking domain that resolves via DNS to 127.0.0.1 (simulating DNS rebinding / internal SSRF)
+            val evilDns = SafePublicDns(staticDns(listOf(InetAddress.getByName("127.0.0.1"))))
+            val http = ConnectClient.buildStandardClient(dns = evilDns)
+            val client = ConnectClient(
+                host = "https://looks-public.example.com:${listener.localPort}",
+                token = "superSecretSessionToken",
+                http = http
+            )
+            assertFailsWith<SecurityException> {
+                client.getText("/p123/output/p123.zip")
+            }
+            assertEquals(0, connectionsReceived.get(), "No TCP socket or Session data may be sent to private resolved IP")
+        } finally {
+            listener.close()
+            acceptThread.interrupt()
         }
     }
 

@@ -5,10 +5,11 @@ All notable changes to **Vadana Extractor** are documented in this file.
 ## [Unreleased — `hardening/v1.8.1`]
 ### Security & Architecture
 - **HTTPS-Only & Strict TLS Only:** Completely removed all custom `X509TrustManager` / Legacy SSL bypasses; initial recording URLs and redirects strictly require `https://` with standard OkHttp TLS chain & hostname verification.
+- **DNS-Level Private-IP & DNS Rebinding Protection (`IpSafety` + `SafePublicDns`):** Custom OkHttp `Dns` validates every resolved IPv4/IPv6 address (blocking loopback, RFC1918, link-local/metadata, CGNAT, multicast/reserved, IPv6 ULA, IPv4-mapped private, and mixed public+private responses) in the same single lookup used to open the socket — preventing DNS Rebinding and SSRF before any TCP packet or Session token is sent.
 - **Full-origin redirect validation (`Scheme + Host + Port`):** `RedirectPolicy` blocks HTTPS → HTTP downgrade redirects and strips both `Cookie: BREEZESESSION` and `session` query parameters on any origin change (scheme, host, or port).
 - **Android Service Lifecycle:** Moved `CoroutineScope` and `activeJob` from `ExtractionService.companion` to the `ExtractionService` instance (`onCreate` / `onDestroy`), with automatic `onCancel` cleanup hooks.
 - **Disk Space Diagnostics:** `FileSafety.checkFreeSpaceBytes` logs a warning when `usableSpace == 0` instead of failing falsely on restricted filesystems, while still throwing when reported free space is below 250 MB.
-- **Automated Tests:** Added HTTPS-only validation, full-origin redirect, real cross-port cookie stripping, real HTTP download cancellation, and real OS child-process FFmpeg termination tests (`:core:test` + `:desktop:test`).
+- **Automated Tests:** Added HTTPS-only validation, `SafePublicDns` private-IP/mixed-DNS & real `ServerSocket` zero-connection tests, full-origin redirect, real cross-port cookie stripping, real HTTP download cancellation, and real OS child-process FFmpeg termination tests (`:core:test` + `:desktop:test`).
 - **CI/CD Hardening:** Fixed secrets conditional check via step outputs (separating PR Debug APK from mandatory Signed Release APK on `v*` tags), restricted top-level GitHub Actions permissions to `contents: read` (`contents: write` only on `publish-release`), added `apksigner verify --verbose --print-certs`, and prevented overwriting existing tagged releases.
 
 ## [1.8.0] — 2026-12-19

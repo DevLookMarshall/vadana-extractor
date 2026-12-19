@@ -1,6 +1,7 @@
 package ir.vadana.extractor.core
 
 import okhttp3.Call
+import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -9,8 +10,10 @@ import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.InetAddress
 import java.net.URI
 import java.net.URLDecoder
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipFile
@@ -28,6 +31,88 @@ data class RedirectDecision(
     val nextUrl: HttpUrl,
     val sameOrigin: Boolean
 )
+
+/**
+ * Strict IP-range classifier rejecting loopback, RFC1918 private, link-local,
+ * CGNAT, multicast, ULA IPv6, IPv4-mapped private IPv6, and reserved addresses.
+ */
+object IpSafety {
+    fun isPublicAddress(addr: InetAddress): Boolean {
+        if (addr.isAnyLocalAddress ||
+            addr.isLoopbackAddress ||
+            addr.isLinkLocalAddress ||
+            addr.isSiteLocalAddress ||
+            addr.isMulticastAddress
+        ) return false
+
+        val bytes = addr.address
+        return when (bytes.size) {
+            4 -> isPublicIpv4Bytes(bytes)
+            16 -> isPublicIpv6Bytes(bytes)
+            else -> false
+        }
+    }
+
+    internal fun isPublicIpv4Bytes(b: ByteArray): Boolean {
+        if (b.size != 4) return false
+        val o0 = b[0].toInt() and 0xFF
+        val o1 = b[1].toInt() and 0xFF
+        val o2 = b[2].toInt() and 0xFF
+        if (o0 == 0 || o0 == 10 || o0 == 127) return false
+        if (o0 == 100 && o1 in 64..127) return false // CGNAT 100.64.0.0/10
+        if (o0 == 169 && o1 == 254) return false     // Link-local / Cloud metadata 169.254.0.0/16
+        if (o0 == 172 && o1 in 16..31) return false  // RFC1918 172.16.0.0/12
+        if (o0 == 192 && o1 == 168) return false     // RFC1918 192.168.0.0/16
+        if (o0 == 192 && o1 == 0 && (o2 == 0 || o2 == 2)) return false // IETF protocol / TEST-NET-1
+        if (o0 == 198 && (o1 == 18 || o1 == 19)) return false // Benchmark 198.18.0.0/15
+        if (o0 == 198 && o1 == 51 && o2 == 100) return false  // TEST-NET-2
+        if (o0 == 203 && o1 == 0 && o2 == 113) return false   // TEST-NET-3
+        if (o0 >= 224) return false                           // Multicast, Reserved, Broadcast
+        return true
+    }
+
+    private fun isPublicIpv6Bytes(b: ByteArray): Boolean {
+        if (b.size != 16) return false
+        val b0 = b[0].toInt() and 0xFF
+        val b1 = b[1].toInt() and 0xFF
+        val b2 = b[2].toInt() and 0xFF
+        val b3 = b[3].toInt() and 0xFF
+        // Unique Local Addresses (fc00::/7)
+        if ((b0 and 0xFE) == 0xFC) return false
+        // Documentation prefix (2001:db8::/32)
+        if (b0 == 0x20 && b1 == 0x01 && b2 == 0x0D && b3 == 0xB8) return false
+        // IPv4-mapped IPv6 (::ffff:a.b.c.d)
+        val isV4Mapped = (0..9).all { b[it] == 0.toByte() } &&
+            b[10] == 0xFF.toByte() && b[11] == 0xFF.toByte()
+        if (isV4Mapped) {
+            return isPublicIpv4Bytes(b.copyOfRange(12, 16))
+        }
+        return true
+    }
+}
+
+/**
+ * Custom OkHttp Dns that resolves hostnames once and validates every returned InetAddress
+ * before OkHttp opens the TCP socket — preventing DNS Rebinding and SSRF to private/internal networks.
+ */
+class SafePublicDns(
+    private val delegate: Dns = Dns.SYSTEM
+) : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        val resolved = delegate.lookup(hostname)
+        if (resolved.isEmpty()) {
+            throw UnknownHostException("آدرسی برای میزبان یافت نشد: $hostname")
+        }
+        for (addr in resolved) {
+            if (!IpSafety.isPublicAddress(addr)) {
+                throw SecurityException(
+                    "اتصال به آدرس IP غیرعمومی/داخلی مسدود شد: $hostname -> ${addr.hostAddress}"
+                )
+            }
+        }
+        return resolved
+    }
+}
 
 object RedirectPolicy {
     fun isSameOrigin(origin: HttpUrl, target: HttpUrl): Boolean {
@@ -93,8 +178,9 @@ object RecordingParser {
     }
 
     /**
-     * Enforces HTTPS-only connections to public hosts (rejects plain HTTP, localhost,
-     * local domains, IPv6 literals, and private/loopback IPv4 addresses).
+     * Syntactic host check enforcing HTTPS-only public hostnames/IPv4s.
+     * Actual DNS-resolved IP safety (anti-SSRF / anti-DNS-Rebinding) is enforced at
+     * socket-connect time by [SafePublicDns] on the OkHttpClient.
      */
     fun isSafePublicHost(uri: URI): Boolean {
         if (!uri.scheme.equals("https", ignoreCase = true)) return false
@@ -122,11 +208,7 @@ object RecordingParser {
         if (parts.size != 4) return false
         val nums = parts.mapNotNull { it.toIntOrNull() }
         if (nums.size != 4 || nums.any { it !in 0..255 }) return false
-        if (nums[0] == 10 || nums[0] == 127 || nums[0] == 0) return false
-        if (nums[0] == 192 && nums[1] == 168) return false
-        if (nums[0] == 172 && nums[1] in 16..31) return false
-        if (nums[0] == 169 && nums[1] == 254) return false
-        return true
+        return IpSafety.isPublicIpv4Bytes(ByteArray(4) { nums[it].toByte() })
     }
 
     fun parseQuery(query: String?): Map<String, String> {
@@ -379,8 +461,9 @@ class ConnectClient internal constructor(
     }
 
     companion object {
-        private fun buildStandardClient(): OkHttpClient {
+        internal fun buildStandardClient(dns: Dns = SafePublicDns()): OkHttpClient {
             return OkHttpClient.Builder()
+                .dns(dns)
                 .connectTimeout(25, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
