@@ -2,6 +2,11 @@
 
 All notable changes to **Vadana Extractor** are documented in this file.
 
+## [1.9.1] — 2026-12-19
+- **Windows Custom Title Bar & Clean Process Name:** Replaced the default white Windows title bar with a theme-matched custom draggable title bar (`#091214` dark / `#E6F7F4` light), set the `V` app icon on the window, and simplified the window title to `Vadana Extractor` to prevent garbled RTL titles in Task Manager.
+- **Windows RAM Optimization:** Added G1GC heap-shrinking JVM flags (`-XX:+UseG1GC`, `-XX:MaxHeapFreeRatio=25`, `-XX:MinHeapFreeRatio=10`, `-Xmx768m`) and post-extraction memory reclaim so RAM returns to normal after multiple downloads.
+- **Scroll Indicators & 4-Step Guide Wizard (Android & Windows):** Added a persistent themed `VerticalScrollbar` on Windows, a vertical scroll indicator + floating `"ادامه صفحه ↓"` pill on Android, and upgraded the Help dialog on both platforms to an interactive 4-step Next/Prev wizard.
+
 ## [1.9.0] — 2026-12-19
 - **New Brand Icon & Header (Android & Windows):** Replaced the default launcher icon and header badge with a custom Teal + Action Orange geometric `V` monogram icon (adaptive Android icon + multi-resolution Windows `.ico`).
 - **Interactive 4-Step Visual Guide (`راهنما`):** Added a high-contrast Action Orange `راهنما` pill button with a custom vector icon in the header opening a 4-step visual tutorial with compressed screenshots explaining how to locate and copy the final Adobe Connect (`vadavc*`) recording link.

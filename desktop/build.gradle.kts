@@ -34,11 +34,18 @@ tasks.test {
 compose.desktop {
     application {
         mainClass = "ir.vadana.extractor.desktop.MainKt"
+        jvmArgs(
+            "-XX:+UseG1GC",
+            "-XX:MaxHeapFreeRatio=25",
+            "-XX:MinHeapFreeRatio=10",
+            "-XX:SoftRefLRUPolicyMSPerMB=0",
+            "-Xmx768m"
+        )
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "VadanaExtractor"
-            packageVersion = "1.9.0"
+            packageVersion = "1.9.1"
             description = "استخراج ویدیو، وایت‌بورد و اسلاید از کلاس‌های ضبط‌شده وادانا و Adobe Connect"
             vendor = "coldmehti"
             copyright = "© 2026 coldmehti"

@@ -574,6 +574,7 @@ class DesktopController {
             } finally {
                 activeClient = null
                 workDir.deleteRecursively()
+                System.gc()
             }
         }
     }

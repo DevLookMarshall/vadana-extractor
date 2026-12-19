@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +45,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +54,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -67,6 +71,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Movie
@@ -111,6 +116,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -316,17 +322,24 @@ fun VadanaAppScreen(
         )
     }
 
+    val listState = rememberLazyListState()
+    val canScrollDown by remember { derivedStateOf { listState.canScrollForward } }
+
     Scaffold(
         containerColor = cs.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { padding ->
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(padding)
         ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
             // Header with Brand Logo + Orange Guide Pill + Theme Toggle
             item {
                 Row(
@@ -977,7 +990,80 @@ fun VadanaAppScreen(
                 }
             }
 
-            item { Spacer(Modifier.navigationBarsPadding().height(8.dp)) }
+            item { Spacer(Modifier.navigationBarsPadding().height(48.dp)) }
+        }
+
+            // Sleek vertical scroll progress indicator on edge
+            val totalItems = listState.layoutInfo.totalItemsCount
+            val visibleItems = listState.layoutInfo.visibleItemsInfo
+            if (totalItems > 0 && visibleItems.size < totalItems) {
+                val firstIdx = listState.firstVisibleItemIndex.toFloat()
+                val fraction = (firstIdx / (totalItems - visibleItems.size).coerceAtLeast(1)).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 3.dp, top = 24.dp, bottom = 24.dp)
+                        .width(3.5.dp)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(cs.outlineVariant.copy(alpha = 0.35f))
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val thumbH = (size.height * (visibleItems.size.toFloat() / totalItems.toFloat()))
+                            .coerceIn(36.dp.toPx(), size.height * 0.5f)
+                        val topY = (size.height - thumbH) * fraction
+                        drawRoundRect(
+                            color = cs.primary.copy(alpha = 0.75f),
+                            topLeft = Offset(0f, topY),
+                            size = androidx.compose.ui.geometry.Size(size.width, thumbH),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width / 2f)
+                        )
+                    }
+                }
+            }
+
+            // Floating "ادامه صفحه ↓" indicator pill when more content exists below
+            AnimatedVisibility(
+                visible = canScrollDown,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        scope.launch {
+                            val last = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                            listState.animateScrollToItem(last)
+                        }
+                    },
+                    shape = CircleShape,
+                    color = cs.surfaceContainerHigh.copy(alpha = 0.94f),
+                    border = BorderStroke(1.2.dp, cs.tertiary.copy(alpha = 0.8f)),
+                    shadowElevation = 4.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = cs.tertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (state.outputFiles.isNotEmpty()) "ادامه صفحه و فایل‌ها" else "ادامه صفحه",
+                            style = ty.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.onSurface
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1999,129 +2085,209 @@ private fun VadanaGuideDialog(
 
                     HorizontalDivider(color = cs.outlineVariant)
 
-                    // Scrollable 4-Step Guide Content
-                    Column(
+                    var currentStepIdx by rememberSaveable { mutableIntStateOf(0) }
+                    val step = steps[currentStepIdx]
+
+                    // Interactive Step Bar (1..4)
+                    Row(
                         modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        steps.forEach { step ->
+                        steps.forEachIndexed { idx, item ->
+                            val isCurrent = idx == currentStepIdx
+                            val isDone = idx < currentStepIdx
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = cs.surfaceContainer,
+                                onClick = { currentStepIdx = idx },
+                                shape = RoundedCornerShape(10.dp),
+                                color = when {
+                                    isCurrent -> orange
+                                    isDone -> cs.primaryContainer
+                                    else -> cs.surfaceContainer
+                                },
                                 border = BorderStroke(
-                                    width = if (step.warningNote != null) 1.5.dp else 1.dp,
-                                    color = if (step.warningNote != null) orange.copy(alpha = 0.7f) else cs.outlineVariant
+                                    width = 1.dp,
+                                    color = when {
+                                        isCurrent -> orange
+                                        isDone -> cs.primary.copy(alpha = 0.5f)
+                                        else -> cs.outlineVariant
+                                    }
                                 ),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.weight(1f).height(34.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
-                                                .background(orange),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = step.number,
-                                                style = ty.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = cs.onTertiary
-                                            )
-                                        }
-                                        Text(
-                                            text = step.title,
-                                            style = ty.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = cs.onSurface
-                                        )
-                                    }
-
+                                Box(contentAlignment = Alignment.Center) {
                                     Text(
-                                        text = step.description,
-                                        style = ty.bodySmall,
-                                        color = cs.onSurfaceVariant
-                                    )
-
-                                    if (step.warningNote != null) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = orange.copy(alpha = 0.14f),
-                                            border = BorderStroke(1.dp, orange.copy(alpha = 0.65f)),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(10.dp),
-                                                verticalAlignment = Alignment.Top,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.WarningAmber,
-                                                    contentDescription = null,
-                                                    tint = orange,
-                                                    modifier = Modifier
-                                                        .padding(top = 2.dp)
-                                                        .size(18.dp)
-                                                )
-                                                Text(
-                                                    text = step.warningNote,
-                                                    style = ty.bodySmall,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = cs.onSurface
-                                                )
-                                            }
+                                        text = "مرحله ${item.number}",
+                                        style = ty.labelSmall,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                        color = when {
+                                            isCurrent -> cs.onTertiary
+                                            isDone -> cs.onPrimaryContainer
+                                            else -> cs.onSurfaceVariant
                                         }
-                                    }
-
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .border(1.dp, cs.outlineVariant, RoundedCornerShape(12.dp))
-                                    ) {
-                                        Image(
-                                            painter = painterResource(id = step.drawableRes),
-                                            contentDescription = step.title,
-                                            contentScale = ContentScale.FillWidth,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
+                                    )
                                 }
                             }
                         }
                     }
 
-                    // Sticky Footer
+                    // Active Step Content
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = cs.surfaceContainer,
+                            border = BorderStroke(
+                                width = if (step.warningNote != null) 1.5.dp else 1.dp,
+                                color = if (step.warningNote != null) orange.copy(alpha = 0.7f) else cs.outlineVariant
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(orange),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = step.number,
+                                            style = ty.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = cs.onTertiary
+                                        )
+                                    }
+                                    Text(
+                                        text = step.title,
+                                        style = ty.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.onSurface
+                                    )
+                                }
+
+                                Text(
+                                    text = step.description,
+                                    style = ty.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+
+                                if (step.warningNote != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = orange.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, orange.copy(alpha = 0.65f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.WarningAmber,
+                                                contentDescription = null,
+                                                tint = orange,
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp)
+                                                    .size(18.dp)
+                                            )
+                                            Text(
+                                                text = step.warningNote,
+                                                style = ty.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = cs.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, cs.outlineVariant, RoundedCornerShape(12.dp))
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = step.drawableRes),
+                                        contentDescription = step.title,
+                                        contentScale = ContentScale.FillWidth,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Sticky Wizard Navigation Footer
                     HorizontalDivider(color = cs.outlineVariant)
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Button(
-                            onClick = onDismiss,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = orange,
-                                contentColor = cs.onTertiary
-                            ),
-                            modifier = Modifier.fillMaxWidth().height(46.dp)
-                        ) {
-                            Text(
-                                text = "متوجه شدم",
-                                style = ty.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (currentStepIdx > 0) {
+                            OutlinedButton(
+                                onClick = { currentStepIdx-- },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, cs.outlineVariant),
+                                modifier = Modifier.height(46.dp)
+                            ) {
+                                Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurface, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(2.dp))
+                                Text("قبلی", style = ty.labelLarge, color = cs.onSurface)
+                            }
+                        }
+
+                        if (currentStepIdx < steps.lastIndex) {
+                            Button(
+                                onClick = { currentStepIdx++ },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = orange,
+                                    contentColor = cs.onTertiary
+                                ),
+                                modifier = Modifier.weight(1f).height(46.dp)
+                            ) {
+                                Text(
+                                    text = "مرحله بعد (${currentStepIdx + 2}/${steps.size})",
+                                    style = ty.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Rounded.ChevronLeft, null, modifier = Modifier.size(18.dp))
+                            }
+                        } else {
+                            Button(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = orange,
+                                    contentColor = cs.onTertiary
+                                ),
+                                modifier = Modifier.weight(1f).height(46.dp)
+                            ) {
+                                Text(
+                                    text = "متوجه شدم و بستن",
+                                    style = ty.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }

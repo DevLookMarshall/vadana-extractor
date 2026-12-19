@@ -11,6 +11,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollbarStyle
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,16 +36,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -51,6 +58,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FilterNone
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
@@ -62,6 +70,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
@@ -91,6 +100,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -122,6 +132,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowScope
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import ir.vadana.extractor.core.ExtractionCompletionReport
@@ -249,7 +261,9 @@ fun main() = application {
 
     Window(
         onCloseRequest = ::exitApplication,
-        title = "استخراج‌گر وادانا — Vadana Extractor",
+        title = "Vadana Extractor",
+        icon = painterResource("app_icon.png"),
+        undecorated = true,
         state = windowState
     ) {
         val tokens = if (state.darkTheme) DarkPalette else LightPalette
@@ -280,8 +294,115 @@ fun main() = application {
         }
 
         MaterialTheme(colorScheme = m3Scheme, typography = VadanaDesktopTypography) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                VadanaDesktopShell(controller = controller, state = state, t = tokens)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(tokens.canvasBg)
+                    .border(1.dp, tokens.border)
+            ) {
+                CustomDesktopTitleBar(
+                    t = tokens,
+                    isMaximized = windowState.placement == WindowPlacement.Maximized,
+                    onMinimize = { windowState.isMinimized = true },
+                    onToggleMaximize = {
+                        windowState.placement = if (windowState.placement == WindowPlacement.Maximized) {
+                            WindowPlacement.Floating
+                        } else {
+                            WindowPlacement.Maximized
+                        }
+                    },
+                    onClose = ::exitApplication
+                )
+                HorizontalDivider(color = tokens.border)
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        VadanaDesktopShell(controller = controller, state = state, t = tokens)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WindowScope.CustomDesktopTitleBar(
+    t: VadanaPalette,
+    isMaximized: Boolean,
+    onMinimize: () -> Unit,
+    onToggleMaximize: () -> Unit,
+    onClose: () -> Unit
+) {
+    WindowDraggableArea(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .background(t.sidebarBg)
+                .padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Left: App icon + clean English title
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Image(
+                    painter = painterResource("app_icon.png"),
+                    contentDescription = "Vadana Extractor",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                )
+                Text(
+                    text = "Vadana Extractor",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = t.foreground
+                )
+            }
+
+            // Right: Standard Windows Minimize / Maximize / Close controls
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 40.dp, height = 30.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onMinimize),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Remove, "کوچک کردن", tint = t.mutedForeground, modifier = Modifier.size(16.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .size(width = 40.dp, height = 30.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onToggleMaximize),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isMaximized) Icons.Rounded.FilterNone else Icons.Rounded.CropSquare,
+                        contentDescription = if (isMaximized) "بازگردانی اندازه" else "تمام‌صفحه",
+                        tint = t.mutedForeground,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(width = 42.dp, height = 30.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Close, "بستن", tint = t.destructive, modifier = Modifier.size(17.dp))
+                }
             }
         }
     }
@@ -349,7 +470,7 @@ private fun VadanaDesktopShell(
                                 color = t.foreground
                             )
                             Text(
-                                text = "نسخه ۱.۹.۰ • دسکتاپ",
+                                text = "نسخه ۱.۹.۱ • دسکتاپ",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = t.tertiaryForeground
                             )
@@ -639,17 +760,19 @@ private fun ExtractorWorkspace(
     onOpenLibrary: () -> Unit,
     onOpenGuide: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 32.dp, vertical = 24.dp),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Column(
-            modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+    val scrollState = rememberScrollState()
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 28.dp, vertical = 18.dp),
+            contentAlignment = Alignment.TopCenter
         ) {
+            Column(
+                modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(13.dp)
+            ) {
             // Header + Orange Guide Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1194,6 +1317,23 @@ private fun ExtractorWorkspace(
                 }
             }
         }
+        }
+
+        VerticalScrollbar(
+            adapter = rememberScrollbarAdapter(scrollState),
+            style = ScrollbarStyle(
+                minimalHeight = 40.dp,
+                thickness = 8.dp,
+                shape = RoundedCornerShape(4.dp),
+                hoverDurationMillis = 250,
+                unhoverColor = t.primary.copy(alpha = 0.45f),
+                hoverColor = t.cta
+            ),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .padding(vertical = 8.dp, horizontal = 4.dp)
+        )
     }
 }
 
@@ -1800,99 +1940,145 @@ private fun DesktopGuideDialog(
 
                 HorizontalDivider(color = t.border)
 
+                var currentStepIdx by remember { mutableIntStateOf(0) }
+                val step = steps[currentStepIdx]
+
+                // Step Indicator Bar (1..4)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    steps.forEachIndexed { idx, item ->
+                        val isCurrent = idx == currentStepIdx
+                        val isDone = idx < currentStepIdx
+                        Surface(
+                            onClick = { currentStepIdx = idx },
+                            shape = RoundedCornerShape(9.dp),
+                            color = when {
+                                isCurrent -> orange
+                                isDone -> t.primaryTint
+                                else -> t.cardMuted
+                            },
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = when {
+                                    isCurrent -> orange
+                                    isDone -> t.primary.copy(alpha = 0.5f)
+                                    else -> t.border
+                                }
+                            ),
+                            modifier = Modifier.weight(1f).height(34.dp).pointerHoverIcon(PointerIcon.Hand)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "مرحله ${item.number}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    color = when {
+                                        isCurrent -> t.onCta
+                                        isDone -> t.primary
+                                        else -> t.mutedForeground
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Active Step Content
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    steps.forEach { step ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = t.cardMuted,
-                            border = BorderStroke(
-                                width = if (step.warningNote != null) 1.5.dp else 1.dp,
-                                color = if (step.warningNote != null) orange.copy(alpha = 0.7f) else t.border
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = t.cardMuted,
+                        border = BorderStroke(
+                            width = if (step.warningNote != null) 1.5.dp else 1.dp,
+                            color = if (step.warningNote != null) orange.copy(alpha = 0.7f) else t.border
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(orange),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(orange),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = step.number,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = t.onCta
-                                        )
-                                    }
                                     Text(
-                                        text = step.title,
-                                        style = MaterialTheme.typography.titleSmall,
+                                        text = step.number,
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = t.foreground
+                                        color = t.onCta
                                     )
                                 }
-
                                 Text(
-                                    text = step.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = t.mutedForeground
+                                    text = step.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = t.foreground
                                 )
+                            }
 
-                                if (step.warningNote != null) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(orange.copy(alpha = 0.14f))
-                                            .border(1.dp, orange.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                                            .padding(10.dp),
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.WarningAmber,
-                                            contentDescription = null,
-                                            tint = orange,
-                                            modifier = Modifier.padding(top = 2.dp).size(18.dp)
-                                        )
-                                        Text(
-                                            text = step.warningNote,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = t.foreground
-                                        )
-                                    }
-                                }
+                            Text(
+                                text = step.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = t.mutedForeground
+                            )
 
-                                Box(
+                            if (step.warningNote != null) {
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .border(1.dp, t.border, RoundedCornerShape(10.dp)),
-                                    contentAlignment = Alignment.Center
+                                        .background(orange.copy(alpha = 0.14f))
+                                        .border(1.dp, orange.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Image(
-                                        painter = painterResource(step.resourcePath),
-                                        contentDescription = step.title,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
+                                    Icon(
+                                        imageVector = Icons.Rounded.WarningAmber,
+                                        contentDescription = null,
+                                        tint = orange,
+                                        modifier = Modifier.padding(top = 2.dp).size(18.dp)
+                                    )
+                                    Text(
+                                        text = step.warningNote,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = t.foreground
                                     )
                                 }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, t.border, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    painter = painterResource(step.resourcePath),
+                                    contentDescription = step.title,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
+                                )
                             }
                         }
                     }
@@ -1903,16 +2089,46 @@ private fun DesktopGuideDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(9.dp),
-                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = t.onCta),
-                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).height(42.dp)
-                    ) {
-                        Text("متوجه شدم", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    if (currentStepIdx > 0) {
+                        OutlinedButton(
+                            onClick = { currentStepIdx-- },
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, t.border),
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).height(42.dp)
+                        ) {
+                            Icon(Icons.Rounded.ChevronRight, null, tint = t.foreground, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("مرحله قبل", style = MaterialTheme.typography.labelLarge, color = t.foreground)
+                        }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+
+                    if (currentStepIdx < steps.lastIndex) {
+                        Button(
+                            onClick = { currentStepIdx++ },
+                            shape = RoundedCornerShape(9.dp),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = t.onCta),
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).height(42.dp)
+                        ) {
+                            Text("مرحله بعد (${currentStepIdx + 2}/${steps.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.Rounded.ChevronLeft, null, modifier = Modifier.size(18.dp))
+                        }
+                    } else {
+                        Button(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(9.dp),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = t.onCta),
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).height(42.dp)
+                        ) {
+                            Text("متوجه شدم و بستن", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
