@@ -2,6 +2,9 @@
 
 All notable changes to **Vadana Extractor** are documented in this file.
 
+## [1.8.3] — 2026-12-19
+- **Much Faster Android Installation & Smaller APK:** Enabled R8 code shrinking (`isMinifyEnabled = true`) and resource shrinking (`isShrinkResources = true`) with dedicated `proguard-rules.pro` (eliminating ~10,000+ unused `material-icons-extended` DEX classes that slowed down Android `dex2oat` installation), and added a lightweight `VadanaExtractor-arm64.apk` (`arm64-v8a`) build alongside the universal `VadanaExtractor.apk`.
+
 ## [1.8.2] — 2026-12-19
 - **Android Notification Fix:** Eliminated the `ACTION_UPDATE` race condition in `ExtractionService` that could leave a stuck ongoing 100% progress notification in the status bar after extraction completed or after closing the app; progress updates now synchronize directly under `notifLock` and `NotificationManager.cancel(NOTIF_ID)` clears the notification immediately upon finish, cancel, or destroy.
 

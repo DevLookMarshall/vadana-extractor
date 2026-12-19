@@ -341,7 +341,7 @@ private fun ProMaxDesktopShell(
                                 color = t.foreground
                             )
                             Text(
-                                text = "نسخه ۱.۸.۲ • دسکتاپ",
+                                text = "نسخه ۱.۸.۳ • دسکتاپ",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = t.tertiaryForeground
                             )

@@ -87,16 +87,19 @@ jobs:
         if: steps.signing.outputs.has_keystore == 'true'
         run: |
           mkdir -p dist-android
-          cp app/build/outputs/apk/release/app-release.apk dist-android/VadanaExtractor.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist-android/VadanaExtractor-arm64.apk
+          cp app/build/outputs/apk/release/app-universal-release.apk dist-android/VadanaExtractor.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --print-certs dist-android/VadanaExtractor-arm64.apk
           "$APKSIGNER" verify --verbose --print-certs dist-android/VadanaExtractor.apk
+          ls -lh dist-android/
 
       - name: Upload Signed Android Release Artifact
         if: steps.signing.outputs.has_keystore == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: android-release
-          path: dist-android/VadanaExtractor.apk
+          path: dist-android/*.apk
           if-no-files-found: error
 
       - name: Build Debug APK (PR verification without signing secrets)
@@ -208,7 +211,7 @@ jobs:
       - name: Generate SHA256SUMS.txt
         run: |
           cd release-assets
-          sha256sum VadanaExtractor.apk VadanaExtractor-Windows-Setup.msi VadanaExtractor-Windows-Portable.zip > SHA256SUMS.txt
+          sha256sum VadanaExtractor-arm64.apk VadanaExtractor.apk VadanaExtractor-Windows-Setup.msi VadanaExtractor-Windows-Portable.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Publish GitHub Release for Tag (No Clobber on Existing Release)
@@ -225,7 +228,8 @@ jobs:
           ### Assets
           - **VadanaExtractor-Windows-Setup.msi** — Windows 10/11 installer (bundled JRE + SHA-256 verified FFmpeg 9.1)
           - **VadanaExtractor-Windows-Portable.zip** — Portable Windows archive (extract & run)
-          - **VadanaExtractor.apk** — Signed universal Android APK (\`arm64-v8a\` + \`armeabi-v7a\`, verified with \`apksigner\`)
+          - **VadanaExtractor-arm64.apk** — Lightweight R8-optimized signed Android APK for modern 64-bit phones (\`arm64-v8a\`, recommended)
+          - **VadanaExtractor.apk** — Signed universal R8-optimized Android APK (\`arm64-v8a\` + \`armeabi-v7a\`, verified with \`apksigner\`)
           - **SHA256SUMS.txt** — SHA-256 checksums for verifying file integrity
 
           See [README.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/README.md), [CHANGELOG.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/CHANGELOG.md), and [THIRD_PARTY_NOTICES.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/THIRD_PARTY_NOTICES.md)."
