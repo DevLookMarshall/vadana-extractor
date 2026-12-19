@@ -4,9 +4,9 @@
 
 اپلیکیشن **کراس‌پلتفرم (ویندوز + اندروید)** برای تبدیل کلاس‌های ضبط‌شده **وادانا (دانشگاه آزاد)** و **Adobe Connect** به ویدیوی سینک‌شده `MP4`، فایل `PDF` دست‌نویس وایت‌بورد، اسلایدها و جزوه‌های خام و صوت مستقل کلاس — کاملاً روی دستگاه خودتان و بدون نیاز به سرور واسط.
 
-[![نسخه](https://img.shields.io/badge/Release-v1.8.3-0D9488?style=flat-square)](https://github.com/DevLookMarshall/vadana-extractor/releases/latest)
-[![ویندوز](https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64)-0078D6?style=flat-square)](https://github.com/DevLookMarshall/vadana-extractor/releases/latest)
-[![اندروید](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3DDC84?style=flat-square)](https://github.com/DevLookMarshall/vadana-extractor/releases/latest)
+[![نسخه](https://img.shields.io/badge/Release-v1.8.3-0D9488?style=flat-square)](https://github.com/coldmehti/vadana-extractor/releases/latest)
+[![ویندوز](https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64)-0078D6?style=flat-square)](https://github.com/coldmehti/vadana-extractor/releases/latest)
+[![اندروید](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3DDC84?style=flat-square)](https://github.com/coldmehti/vadana-extractor/releases/latest)
 [![لایسنس](https://img.shields.io/badge/License-MIT-EA580C?style=flat-square)](LICENSE)
 
 ---
@@ -15,7 +15,7 @@
 
 فایل‌های آماده اجرا مستقیم توسط **GitHub Actions** از همین سورس‌کد عمومی ساخته و همراه با فایل `SHA256SUMS.txt` در صفحه Releases منتشر می‌شوند:
 
-**[دانلود آخرین نسخه از GitHub Releases](https://github.com/DevLookMarshall/vadana-extractor/releases/latest)**  |  **[تاریخچه تغییرات (CHANGELOG)](CHANGELOG.md)**
+**[دانلود آخرین نسخه از GitHub Releases](https://github.com/coldmehti/vadana-extractor/releases/latest)**  |  **[تاریخچه تغییرات (CHANGELOG)](CHANGELOG.md)**
 
 | پلتفرم | فایل | توضیح |
 |---|---|---|
@@ -73,7 +73,6 @@
 ### ۲. وضعیت امضای فایل‌ها و دلیل هشدار SmartScreen / Play Protect
 - **نسخه ویندوز (Authenticode):** فایل‌های ویندوز در حال حاضر **بدون امضای دیجیتال تجاری Authenticode** توسط GitHub Actions ساخته می‌شوند؛ به همین دلیل ویندوز ممکن است صفحه **SmartScreen** نشان دهد (`More info → Run anyway`).
 - **نسخه اندروید (APK Signing):** فایل APK با کلید اختصاصی پروژه (APK Signature Scheme v2) در GitHub Actions امضا شده و در هر بیلد با `apksigner` تأیید می‌شود. اثرانگشت واقعی گواهی امضای APK منتشرشده:
-  - **DN:** `CN=Vadana Extractor, OU=Mobile, O=DevLookMarshall, C=IR`
   - **SHA-256:** `1d10c7a1457cdaeee7f04d21df83593d636b7d07079c6bed80b9d52ef8bbb22b`
 - **توضیح مهم درباره `SHA256SUMS.txt`:** مقایسه هش SHA-256 صرفاً **سلامت و تطابق دقیق فایل دانلودشده** با فایل منتشرشده در صفحه رسمی GitHub Release را تأیید می‌کند و به تنهایی جایگزین امضای دیجیتال ناشر (Authenticode) نیست.
 
@@ -120,7 +119,7 @@ apksigner verify --verbose --print-certs VadanaExtractor.apk
 
 ```mermaid
 flowchart LR
-    Core[":core (Pure JVM)\nConnectClient • RedirectPolicy\nWhiteboardParser • TimelineCore • FileSafety"]
+    Core[":core (Pure JVM)\nConnectClient • SlidesExtractor\nWhiteboardParser • TimelineCore\nFfmpegRunner (FileSafety)"]
     Desktop[":desktop (Windows)\nCompose Desktop • PDFBox\nBundled FFmpeg 9.1"]
     Android[":app (Android)\nJetpack Compose • PdfRenderer\nFFmpegKit • ExtractionService"]
     Core --> Desktop

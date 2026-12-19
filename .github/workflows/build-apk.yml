@@ -232,7 +232,7 @@ jobs:
           - **VadanaExtractor.apk** — Signed universal R8-optimized Android APK (\`arm64-v8a\` + \`armeabi-v7a\`, verified with \`apksigner\`)
           - **SHA256SUMS.txt** — SHA-256 checksums for verifying file integrity
 
-          See [README.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/README.md), [CHANGELOG.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/CHANGELOG.md), and [THIRD_PARTY_NOTICES.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/THIRD_PARTY_NOTICES.md)."
+          See [README.md](https://github.com/coldmehti/vadana-extractor/blob/$TAG/README.md), [CHANGELOG.md](https://github.com/coldmehti/vadana-extractor/blob/$TAG/CHANGELOG.md), and [THIRD_PARTY_NOTICES.md](https://github.com/coldmehti/vadana-extractor/blob/$TAG/THIRD_PARTY_NOTICES.md)."
 
           gh release create "$TAG" release-assets/* \
             --title "Vadana Extractor $TAG" \

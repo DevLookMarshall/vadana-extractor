@@ -40,8 +40,8 @@ compose.desktop {
             packageName = "VadanaExtractor"
             packageVersion = "1.8.3"
             description = "استخراج ویدیو، وایت‌بورد و اسلاید از کلاس‌های ضبط‌شده وادانا و Adobe Connect"
-            vendor = "DevLookMarshall"
-            copyright = "© 2026 DevLookMarshall"
+            vendor = "coldmehti"
+            copyright = "© 2026 coldmehti"
 
             modules(
                 "java.desktop",
