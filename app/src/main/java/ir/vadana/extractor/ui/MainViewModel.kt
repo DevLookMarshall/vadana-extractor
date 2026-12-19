@@ -198,7 +198,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
 
-        ExtractionService.launchInService(ctx, "شروع دانلود از وادانا...") {
+        ExtractionService.launchInService(
+            context = ctx,
+            initialText = "شروع دانلود از وادانا...",
+            onCancel = {
+                cancelRequested.set(true)
+                activeClient?.cancel()
+                AndroidFfmpegRunner.cancelAll()
+            }
+        ) {
             log("START mode=${mode.name} quality=${quality.name} strictTls=${!allowLegacySsl}")
             log("URL host=${parsed.host} recId=${parsed.recId} hasToken=${parsed.token.isNotEmpty()}")
 
@@ -206,8 +214,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val inProgressOutputs = mutableListOf<File>()
 
             try {
-                FileSafety.ensureFreeSpace(outputRoot)
-                FileSafety.ensureFreeSpace(workDir)
+                FileSafety.ensureFreeSpace(outputRoot) { log("WARNING: $it") }
+                FileSafety.ensureFreeSpace(workDir) { log("WARNING: $it") }
 
                 var rec = parsed
                 val client = ConnectClient(rec.host, rec.token, allowLegacySsl = allowLegacySsl)

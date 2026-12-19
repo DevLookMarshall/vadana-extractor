@@ -53,8 +53,12 @@ object DesktopFfmpegRunner : FfmpegRunner {
         return exeName
     }
 
-    val ffmpegBinary: String get() = resolveBinary("ffmpeg")
+    @Volatile
+    internal var ffmpegBinaryOverride: String? = null
+
+    val ffmpegBinary: String get() = ffmpegBinaryOverride ?: resolveBinary("ffmpeg")
     val ffprobeBinary: String get() = resolveBinary("ffprobe")
+    internal val activeProcessCount: Int get() = activeProcesses.size
 
     fun isAvailable(): Boolean {
         return try {

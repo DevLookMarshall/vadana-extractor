@@ -1,17 +1,20 @@
 name: Build, Test & Release (Android + Windows)
 
 on:
+  pull_request:
+    branches: [ main ]
   push:
     branches: [ main ]
     tags: [ 'v*' ]
   workflow_dispatch:
 
+# Minimal read-only default permissions; write permission is granted ONLY to publish-release.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  test-core:
-    name: Core Unit Tests
+  test-suite:
+    name: Core & Desktop Unit Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,12 +30,12 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Run :core Unit Tests
-        run: gradle :core:test --no-daemon
+      - name: Run :core and :desktop Unit Tests
+        run: gradle :core:test :desktop:test --no-daemon
 
   build-android:
     name: Android Signed APK
-    needs: test-core
+    needs: test-suite
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,12 +52,14 @@ jobs:
           gradle-version: '8.8'
 
       - name: Decode Release Keystore
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/vadana-release.jks"
 
       - name: Build Signed Release APK
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/vadana-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -62,12 +67,20 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle :app:assembleRelease --no-daemon
 
-      - name: Prepare Android Artifact
+      - name: Build Debug APK (Fork PR fallback without secrets)
+        if: ${{ secrets.KEYSTORE_BASE64 == '' }}
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Verify APK Signature & Print Certificate Fingerprint
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
         run: |
           mkdir -p dist-android
           cp app/build/outputs/apk/release/app-release.apk dist-android/VadanaExtractor.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --print-certs dist-android/VadanaExtractor.apk
 
       - name: Upload Android Artifact
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: android-release
@@ -76,7 +89,7 @@ jobs:
 
   build-windows:
     name: Windows Desktop (MSI & Portable)
-    needs: test-core
+    needs: test-suite
     runs-on: windows-latest
     env:
       FFMPEG_URL: https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip
@@ -94,6 +107,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.8'
+
+      - name: Run Windows :desktop Process Cancel Test
+        run: gradle :desktop:test --no-daemon
 
       - name: Download & Verify Pinned FFmpeg 9.1 (SHA-256)
         shell: pwsh
@@ -155,6 +171,8 @@ jobs:
     name: Publish Tagged Release + SHA-256 Checksums
     needs: [ build-android, build-windows ]
     if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -177,25 +195,25 @@ jobs:
           sha256sum VadanaExtractor.apk VadanaExtractor-Windows-Setup.msi VadanaExtractor-Windows-Portable.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Publish GitHub Release for Tag
+      - name: Publish GitHub Release for Tag (No Clobber on Existing Release)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "ERROR: Release $TAG already exists. Refusing to overwrite an existing release."
+            exit 1
+          fi
           NOTES="## Vadana Extractor $TAG (Android + Windows Desktop)
 
           ### Assets
-          - **VadanaExtractor-Windows-Setup.msi** — Windows 10/11 installer (bundled JRE + verified FFmpeg 9.1)
+          - **VadanaExtractor-Windows-Setup.msi** — Windows 10/11 installer (bundled JRE + SHA-256 verified FFmpeg 9.1)
           - **VadanaExtractor-Windows-Portable.zip** — Portable Windows archive (extract & run)
-          - **VadanaExtractor.apk** — Signed universal Android APK (\`arm64-v8a\` + \`armeabi-v7a\`)
+          - **VadanaExtractor.apk** — Signed universal Android APK (\`arm64-v8a\` + \`armeabi-v7a\`, verified with \`apksigner\`)
           - **SHA256SUMS.txt** — SHA-256 checksums for verifying file integrity
 
-          See [README.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/README.md) and [THIRD_PARTY_NOTICES.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/THIRD_PARTY_NOTICES.md)."
+          See [README.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/README.md), [CHANGELOG.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/CHANGELOG.md), and [THIRD_PARTY_NOTICES.md](https://github.com/DevLookMarshall/vadana-extractor/blob/$TAG/THIRD_PARTY_NOTICES.md)."
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-          else
-            gh release create "$TAG" release-assets/* \
-              --title "Vadana Extractor $TAG" \
-              --notes "$NOTES"
-          fi
+          gh release create "$TAG" release-assets/* \
+            --title "Vadana Extractor $TAG" \
+            --notes "$NOTES"

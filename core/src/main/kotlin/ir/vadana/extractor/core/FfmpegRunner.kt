@@ -49,14 +49,30 @@ object FileSafety {
         }
     }
 
-    fun ensureFreeSpace(dir: File, minBytes: Long = DEFAULT_MIN_FREE_BYTES) {
-        val target = if (dir.exists()) dir else (dir.parentFile ?: dir)
-        val usable = runCatching { target.usableSpace }.getOrDefault(0L)
-        if (usable in 1 until minBytes) {
-            val mbFree = usable / (1024L * 1024L)
+    fun checkFreeSpaceBytes(
+        usableBytes: Long,
+        minBytes: Long = DEFAULT_MIN_FREE_BYTES,
+        onWarning: ((String) -> Unit)? = null
+    ) {
+        if (usableBytes <= 0L) {
+            onWarning?.invoke("امکان تشخیص دقیق فضای آزاد دیسک وجود نداشت (usableSpace=$usableBytes)؛ عملیات با احتیاط ادامه می‌یابد.")
+            return
+        }
+        if (usableBytes < minBytes) {
+            val mbFree = usableBytes / (1024L * 1024L)
             val mbNeed = minBytes / (1024L * 1024L)
             throw RuntimeException("فضای خالی دیسک کافی نیست (${mbFree}MB موجود، حداقل ${mbNeed}MB نیاز است).")
         }
+    }
+
+    fun ensureFreeSpace(
+        dir: File,
+        minBytes: Long = DEFAULT_MIN_FREE_BYTES,
+        onWarning: ((String) -> Unit)? = null
+    ) {
+        val target = if (dir.exists()) dir else (dir.parentFile ?: dir)
+        val usable = runCatching { target.usableSpace }.getOrDefault(0L)
+        checkFreeSpaceBytes(usable, minBytes, onWarning)
     }
 
     fun uniqueFile(dir: File, fileName: String): File {

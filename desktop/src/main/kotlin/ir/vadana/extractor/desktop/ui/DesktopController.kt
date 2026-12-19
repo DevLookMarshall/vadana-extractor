@@ -218,8 +218,8 @@ class DesktopController {
             val inProgressOutputs = mutableListOf<File>()
 
             try {
-                FileSafety.ensureFreeSpace(outputRoot)
-                FileSafety.ensureFreeSpace(workDir)
+                FileSafety.ensureFreeSpace(outputRoot) { log("WARNING: $it") }
+                FileSafety.ensureFreeSpace(workDir) { log("WARNING: $it") }
 
                 var client: ConnectClient? = null
                 val zipFile: File

@@ -1,20 +1,24 @@
 package ir.vadana.extractor.core
 
 import okhttp3.Call
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.internal.tls.OkHostnameVerifier
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.URI
 import java.net.URLDecoder
 import java.security.SecureRandom
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipFile
+import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.TrustManager
@@ -26,6 +30,49 @@ data class Recording(
     val token: String
 ) {
     val baseUrl: String get() = "$host/$recId/"
+}
+
+data class RedirectDecision(
+    val nextUrl: HttpUrl,
+    val sameOrigin: Boolean
+)
+
+object RedirectPolicy {
+    fun isSameOrigin(origin: HttpUrl, target: HttpUrl): Boolean {
+        return origin.scheme.equals(target.scheme, ignoreCase = true) &&
+            origin.host.equals(target.host, ignoreCase = true) &&
+            origin.port == target.port
+    }
+
+    fun evaluate(
+        origin: HttpUrl,
+        current: HttpUrl,
+        locationHeader: String,
+        allowLoopbackForTest: Boolean = false
+    ): RedirectDecision {
+        val resolved = current.resolve(locationHeader)
+            ?: throw IOException("آدرس تغییر مسیر نامعتبر است.")
+
+        // Strictly block HTTPS -> HTTP downgrade redirects
+        if (current.scheme.equals("https", ignoreCase = true) &&
+            resolved.scheme.equals("http", ignoreCase = true)
+        ) {
+            throw SecurityException("تغییر مسیر ناامن از HTTPS به HTTP مسدود شد.")
+        }
+
+        val targetUri = resolved.toUri()
+        if (!allowLoopbackForTest && !RecordingParser.isSafePublicHost(targetUri)) {
+            throw SecurityException("تغییر مسیر به دامنه غیرمجاز مسدود شد: ${targetUri.host}")
+        }
+
+        val sameOrigin = isSameOrigin(origin, resolved)
+        val sanitizedUrl = if (!sameOrigin && resolved.queryParameter("session") != null) {
+            resolved.newBuilder().removeAllQueryParameters("session").build()
+        } else {
+            resolved
+        }
+        return RedirectDecision(nextUrl = sanitizedUrl, sameOrigin = sameOrigin)
+    }
 }
 
 object RecordingParser {
@@ -126,14 +173,23 @@ object RecordingParser {
     }
 }
 
-class ConnectClient(
+class ConnectClient internal constructor(
     host: String,
     private val token: String,
-    allowLegacySsl: Boolean = false
+    allowLegacySsl: Boolean = false,
+    private val allowLoopbackForTest: Boolean = false
 ) {
+    constructor(host: String, token: String, allowLegacySsl: Boolean = false) :
+        this(host, token, allowLegacySsl, allowLoopbackForTest = false)
+
     private val baseHost = host.trimEnd('/')
-    private val originHost: String = runCatching { URI(baseHost).host.orEmpty() }.getOrDefault("")
-    private val http: OkHttpClient = if (allowLegacySsl) buildLegacySslClient() else buildStandardClient()
+    private val originUrl: HttpUrl = baseHost.toHttpUrlOrNull()
+        ?: throw IllegalArgumentException("آدرس میزبان نامعتبر است: $baseHost")
+    private val http: OkHttpClient = if (allowLegacySsl) {
+        buildScopedLegacySslClient(originUrl.host)
+    } else {
+        buildStandardClient()
+    }
     private val cancelled = AtomicBoolean(false)
 
     @Volatile
@@ -158,7 +214,7 @@ class ConnectClient(
         return "$u${sep}session=$token"
     }
 
-    private fun buildRequest(url: String, includeSessionCookie: Boolean): Request {
+    private fun buildRequest(url: HttpUrl, includeSessionCookie: Boolean): Request {
         val builder = Request.Builder()
             .url(url)
             .header("User-Agent", "Mozilla/5.0")
@@ -169,13 +225,12 @@ class ConnectClient(
     }
 
     private fun executeWithSafeRedirects(path: String, maxRedirects: Int = 5): Response {
-        var currentUrl = fullUrl(path)
+        var currentUrl: HttpUrl = fullUrl(path).toHttpUrlOrNull()
+            ?: throw IOException("آدرس نامعتبر است: $path")
         var hops = 0
         while (true) {
             checkNotCancelled()
-            val parsed = currentUrl.toHttpUrlOrNull()
-                ?: throw IOException("آدرس نامعتبر است: $currentUrl")
-            val sameOrigin = parsed.host.equals(originHost, ignoreCase = true)
+            val sameOrigin = RedirectPolicy.isSameOrigin(originUrl, currentUrl)
             val req = buildRequest(currentUrl, includeSessionCookie = sameOrigin)
             val call = http.newCall(req)
             activeCall = call
@@ -196,18 +251,13 @@ class ConnectClient(
                 if (loc.isNullOrBlank() || hops >= maxRedirects) {
                     throw IOException("تعداد تغییر مسیرهای سرور بیش از حد مجاز است.")
                 }
-                val resolved = parsed.resolve(loc)
-                    ?: throw IOException("آدرس تغییر مسیر نامعتبر است.")
-                val targetUri = resolved.toUri()
-                if (!RecordingParser.isSafePublicHost(targetUri)) {
-                    throw SecurityException("تغییر مسیر به دامنه غیرمجاز مسدود شد: ${targetUri.host}")
-                }
-                // Strip session query parameter if redirecting to a different host
-                currentUrl = if (!resolved.host.equals(originHost, ignoreCase = true) && resolved.queryParameter("session") != null) {
-                    resolved.newBuilder().removeAllQueryParameters("session").build().toString()
-                } else {
-                    resolved.toString()
-                }
+                val decision = RedirectPolicy.evaluate(
+                    origin = originUrl,
+                    current = currentUrl,
+                    locationHeader = loc,
+                    allowLoopbackForTest = allowLoopbackForTest
+                )
+                currentUrl = decision.nextUrl
                 hops++
                 continue
             }
@@ -344,18 +394,40 @@ class ConnectClient(
                 .build()
         }
 
-        private fun buildLegacySslClient(): OkHttpClient {
-            val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+        /**
+         * Preserves strict RFC 2818 hostname verification (OkHostnameVerifier) AND restricts
+         * legacy certificate acceptance strictly to the single user-chosen originHost.
+         */
+        internal fun buildScopedHostnameVerifier(originHost: String): HostnameVerifier {
+            return HostnameVerifier { hostname, session ->
+                if (!hostname.equals(originHost, ignoreCase = true)) {
+                    false
+                } else {
+                    OkHostnameVerifier.verify(hostname, session)
+                }
+            }
+        }
+
+        private fun buildScopedLegacySslClient(originHost: String): OkHttpClient {
+            val legacyChainTrust = arrayOf<TrustManager>(object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                    throw CertificateException("Client certificates are not supported")
+                }
+
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                    if (chain.isNullOrEmpty()) {
+                        throw CertificateException("Empty server certificate chain")
+                    }
+                }
+
                 override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
             })
             val sslContext = SSLContext.getInstance("TLS").apply {
-                init(null, trustAll, SecureRandom())
+                init(null, legacyChainTrust, SecureRandom())
             }
             return OkHttpClient.Builder()
-                .sslSocketFactory(sslContext.socketFactory, trustAll[0] as X509TrustManager)
-                .hostnameVerifier { _, _ -> true }
+                .sslSocketFactory(sslContext.socketFactory, legacyChainTrust[0] as X509TrustManager)
+                .hostnameVerifier(buildScopedHostnameVerifier(originHost))
                 .connectTimeout(25, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)

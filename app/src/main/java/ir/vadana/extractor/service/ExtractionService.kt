@@ -13,15 +13,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicReference
 
 class ExtractionService : Service() {
+
+    private lateinit var serviceScope: CoroutineScope
+    private var activeJob: Job? = null
+    private var activeCancelHook: (() -> Unit)? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -30,6 +37,21 @@ class ExtractionService : Service() {
                 val text = intent.getStringExtra(EXTRA_TEXT) ?: "در حال پردازش کلاس..."
                 val pct = intent.getIntExtra(EXTRA_PROGRESS, 0)
                 startForeground(NOTIF_ID, buildNotification(text, pct))
+
+                val pending = pendingTask.getAndSet(null)
+                if (pending != null) {
+                    activeJob?.cancel()
+                    activeCancelHook = pending.onCancel
+                    activeJob = serviceScope.launch {
+                        try {
+                            pending.block()
+                        } finally {
+                            activeCancelHook = null
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf()
+                        }
+                    }
+                }
             }
             ACTION_UPDATE -> {
                 val text = intent.getStringExtra(EXTRA_TEXT) ?: "در حال پردازش..."
@@ -38,6 +60,10 @@ class ExtractionService : Service() {
                 nm.notify(NOTIF_ID, buildNotification(text, pct))
             }
             ACTION_STOP -> {
+                activeCancelHook?.invoke()
+                activeCancelHook = null
+                activeJob?.cancel()
+                activeJob = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -46,8 +72,13 @@ class ExtractionService : Service() {
     }
 
     override fun onDestroy() {
+        activeCancelHook?.invoke()
+        activeCancelHook = null
         activeJob?.cancel()
         activeJob = null
+        if (::serviceScope.isInitialized) {
+            serviceScope.cancel()
+        }
         super.onDestroy()
     }
 
@@ -74,6 +105,11 @@ class ExtractionService : Service() {
         }
     }
 
+    private class ServiceTask(
+        val onCancel: () -> Unit,
+        val block: suspend () -> Unit
+    )
+
     companion object {
         const val CHANNEL_ID = "vadana_extraction"
         const val NOTIF_ID = 1001
@@ -83,27 +119,20 @@ class ExtractionService : Service() {
         const val EXTRA_TEXT = "text"
         const val EXTRA_PROGRESS = "progress"
 
-        private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        @Volatile
-        private var activeJob: Job? = null
+        private val pendingTask = AtomicReference<ServiceTask?>(null)
 
-        fun launchInService(context: Context, initialText: String, block: suspend () -> Unit): Job {
+        fun launchInService(
+            context: Context,
+            initialText: String,
+            onCancel: () -> Unit = {},
+            block: suspend () -> Unit
+        ) {
+            pendingTask.set(ServiceTask(onCancel = onCancel, block = block))
             start(context, initialText)
-            activeJob?.cancel()
-            val job = serviceScope.launch {
-                try {
-                    block()
-                } finally {
-                    stop(context)
-                }
-            }
-            activeJob = job
-            return job
         }
 
         fun cancelActive(context: Context) {
-            activeJob?.cancel()
-            activeJob = null
+            pendingTask.set(null)
             stop(context)
         }
 

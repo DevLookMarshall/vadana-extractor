@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to **Vadana Extractor** are documented in this file.
+
+## [Unreleased — `hardening/v1.8.1`]
+### Security & Architecture
+- **Full-origin redirect validation (`Scheme + Host + Port`):** `RedirectPolicy` now blocks HTTPS → HTTP downgrade redirects and strips both `Cookie: BREEZESESSION` and `session` query parameters on any origin change (scheme, host, or port).
+- **Scoped Legacy SSL:** When the opt-in university legacy SSL option is enabled, strict RFC 2818 hostname verification (`OkHostnameVerifier`) is preserved and restricted strictly to the user-entered `originHost`.
+- **Android Service Lifecycle:** Moved `CoroutineScope` and `activeJob` from `ExtractionService.companion` to the `ExtractionService` instance (`onCreate` / `onDestroy`), with automatic `onCancel` cleanup hooks.
+- **Disk Space Diagnostics:** `FileSafety.checkFreeSpaceBytes` logs a warning when `usableSpace == 0` instead of failing falsely on restricted filesystems, while still throwing when reported free space is below 250 MB.
+- **Automated Tests:** Added real local `HttpServer` redirect/cookie-stripping and HTTP download cancellation tests in `:core`, plus a real OS child-process termination test for `DesktopFfmpegRunner.cancelAll()` in `:desktop`.
+- **CI/CD Hardening:** Restricted top-level GitHub Actions permissions to `contents: read` (granting `contents: write` only to `publish-release`), added `pull_request` validation, added `apksigner verify --verbose --print-certs`, and prevented overwriting existing tagged releases.
+
+## [1.8.0] — 2026-12-19
+- Defaulted network layer to standard TLS/SSL verification (removed unconditional trust-all) with cross-host session cookie stripping and private IPv4 rejection.
+- Added real HTTP and FFmpeg process cancellation (`DesktopFfmpegRunner.cancelAll()` and `FFmpegKit.cancel()`), ZIP path-traversal/size validation, disk space check, and unique non-overwriting file names.
+- Hardened Android Manifest (`allowBackup="false"`, removed `usesCleartextTraffic="true"` and unused `WAKE_LOCK`).
+- Pinned Windows bundled FFmpeg to **9.1 Essentials** (`GyanD/codexffmpeg`) with SHA-256 verification and `THIRD_PARTY_NOTICES.md`.
+- Switched GitHub Releases to tag-based publishing (`v*`) with auto-generated `SHA256SUMS.txt`.
+
+## [1.7.1] — 2026-12-19
+- Smart Download skips redundant standalone M4A when synced video exists (with optional separate M4A checkbox).
+- Highlighted active mode cards and quality pills in Action Orange with check/radio indicators.
+
+## [1.7.0] — 2026-12-18
+- Cross-platform UI redesign using `ui-ux-pro-max` Flat Design (Teal Focus + Action Orange) and bundled **Vazirmatn** Persian typography across Android and Windows.
+
+## [1.6.0] — 2026-12-17
+- Added **Smart Download (`SMART_ALL`)** with per-item summary report for Android and Windows.
+
+## [1.5.0] — 2026-12-17
+- Extracted shared pure-JVM `:core` module and launched **Windows Compose Desktop** (`:desktop`, MSI + Portable).
+
+## [1.4.1] — 2026-12-16
+- Fixed whiteboard shape drag/move ghosting (`dirty` flag + clean page repaint) and separated `pdf:<ctID>` overlays from standalone whiteboards (`wb:<ctID>`).
