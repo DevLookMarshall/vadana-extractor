@@ -36,7 +36,6 @@ data class DesktopUiState(
     val customName: String = "",
     val mode: OutputMode = OutputMode.SMART_ALL,
     val smartIncludeSeparateAudio: Boolean = false,
-    val allowLegacySsl: Boolean = false,
     val quality: VideoQuality = VideoQuality.FHD_1080,
     val outputDir: File = defaultOutputDir(),
     val isRunning: Boolean = false,
@@ -96,7 +95,6 @@ class DesktopController {
     fun onCustomNameChange(name: String) = _state.update { it.copy(customName = name) }
     fun onModeChange(mode: OutputMode) = _state.update { it.copy(mode = mode) }
     fun onSmartSeparateAudioChange(enabled: Boolean) = _state.update { it.copy(smartIncludeSeparateAudio = enabled) }
-    fun onAllowLegacySslChange(enabled: Boolean) = _state.update { it.copy(allowLegacySsl = enabled) }
     fun onQualityChange(quality: VideoQuality) = _state.update { it.copy(quality = quality) }
 
     fun onLocalZipSelected(file: File) {
@@ -194,7 +192,6 @@ class DesktopController {
         val mode = st.mode
         val quality = st.quality
         val chosenName = st.customName
-        val allowLegacySsl = st.allowLegacySsl
         val includeSepAudio = st.smartIncludeSeparateAudio
         val outputRoot = st.outputDir.apply { mkdirs() }
 
@@ -213,7 +210,7 @@ class DesktopController {
                     statusText = "آماده‌سازی عملیات..."
                 )
             }
-            log("START mode=${mode.name} quality=${quality.name} strictTls=${!allowLegacySsl}")
+            log("START mode=${mode.name} quality=${quality.name} strictTls=true")
             val workDir = File(System.getProperty("java.io.tmpdir"), "vadana_work_${System.currentTimeMillis()}").apply { mkdirs() }
             val inProgressOutputs = mutableListOf<File>()
 
@@ -233,7 +230,7 @@ class DesktopController {
                 } else {
                     var rec = parsed!!
                     log("URL host=${rec.host} recId=${rec.recId} hasToken=${rec.token.isNotEmpty()}")
-                    val c = ConnectClient(rec.host, rec.token, allowLegacySsl = allowLegacySsl)
+                    val c = ConnectClient(rec.host, rec.token)
                     client = c
                     activeClient = c
                     val dlZip = File(workDir, "${rec.recId}.zip")
@@ -261,7 +258,7 @@ class DesktopController {
                         checkCancelled()
                         if (e.message?.contains("SSL") == true) throw e
                         log("Direct ZIP failed: ${e.message}. Trying room resolve...")
-                        val resolved = RecordingParser.resolveRoomRecording(rec, allowLegacySsl = allowLegacySsl)
+                        val resolved = RecordingParser.resolveRoomRecording(rec)
                         if (resolved != null && resolved != rec.recId) {
                             log("Resolved room -> recId=$resolved")
                             rec = rec.copy(recId = resolved)

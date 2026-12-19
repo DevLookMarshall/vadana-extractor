@@ -32,7 +32,6 @@ data class UiState(
     val showNameSheet: Boolean = false,
     val mode: OutputMode = OutputMode.SMART_ALL,
     val smartIncludeSeparateAudio: Boolean = false,
-    val allowLegacySsl: Boolean = false,
     val quality: VideoQuality = VideoQuality.HD_720,
     val isRunning: Boolean = false,
     val statusText: String = "لینک ضبط‌شده وادانا را وارد کنید",
@@ -112,7 +111,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (!RecordingParser.isValidRecording(parsed)) {
-            _state.update { it.copy(error = "لینک وادانا یا Adobe Connect معتبر نیست.") }
+            _state.update { it.copy(error = "لینک HTTPS معتبر وادانا یا Adobe Connect وارد کنید.") }
             return
         }
         _state.update { it.copy(error = null, showNameSheet = true) }
@@ -128,10 +127,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onSmartSeparateAudioChange(enabled: Boolean) {
         _state.update { it.copy(smartIncludeSeparateAudio = enabled) }
-    }
-
-    fun onAllowLegacySslChange(enabled: Boolean) {
-        _state.update { it.copy(allowLegacySsl = enabled) }
     }
 
     fun onQualityChange(quality: VideoQuality) {
@@ -174,14 +169,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (!RecordingParser.isValidRecording(parsed)) {
-            _state.update { it.copy(error = "لینک وادانا یا Adobe Connect معتبر نیست.") }
+            _state.update { it.copy(error = "لینک HTTPS معتبر وادانا یا Adobe Connect وارد کنید.") }
             return
         }
 
         val ctx = getApplication<Application>()
         val mode = _state.value.mode
         val quality = _state.value.quality
-        val allowLegacySsl = _state.value.allowLegacySsl
         val includeSepAudio = _state.value.smartIncludeSeparateAudio
         val chosenName = customFileName ?: _state.value.customName
 
@@ -207,7 +201,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 AndroidFfmpegRunner.cancelAll()
             }
         ) {
-            log("START mode=${mode.name} quality=${quality.name} strictTls=${!allowLegacySsl}")
+            log("START mode=${mode.name} quality=${quality.name} strictTls=true")
             log("URL host=${parsed.host} recId=${parsed.recId} hasToken=${parsed.token.isNotEmpty()}")
 
             val workDir = File(ctx.cacheDir, "work_${parsed.recId}_${System.currentTimeMillis()}").apply { mkdirs() }
@@ -218,7 +212,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 FileSafety.ensureFreeSpace(workDir) { log("WARNING: $it") }
 
                 var rec = parsed
-                val client = ConnectClient(rec.host, rec.token, allowLegacySsl = allowLegacySsl)
+                val client = ConnectClient(rec.host, rec.token)
                 activeClient = client
 
                 val zipFile = File(workDir, "${rec.recId}.zip")
@@ -246,7 +240,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     checkCancelled()
                     if (e.message?.contains("SSL") == true) throw e
                     log("Direct ZIP failed: ${e.message}. Trying room resolve...")
-                    val resolved = RecordingParser.resolveRoomRecording(rec, allowLegacySsl = allowLegacySsl)
+                    val resolved = RecordingParser.resolveRoomRecording(rec)
                     if (resolved != null && resolved != rec.recId) {
                         log("Resolved room -> recId=$resolved")
                         rec = rec.copy(recId = resolved)

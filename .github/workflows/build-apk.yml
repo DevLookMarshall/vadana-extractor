@@ -34,7 +34,7 @@ jobs:
         run: gradle :core:test :desktop:test --no-daemon
 
   build-android:
-    name: Android Signed APK
+    name: Android APK (Signed on Release/Push, Debug on Fork PR)
     needs: test-suite
     runs-on: ubuntu-latest
     steps:
@@ -51,15 +51,31 @@ jobs:
         with:
           gradle-version: '8.8'
 
+      - name: Check Release Signing Credentials
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          REF_NAME: ${{ github.ref }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+            if [[ "$REF_NAME" == refs/tags/v* ]]; then
+              echo "ERROR: KEYSTORE_BASE64 is required for tagged Release builds ($REF_NAME)."
+              exit 1
+            fi
+          fi
+
       - name: Decode Release Keystore
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        if: steps.signing.outputs.has_keystore == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/vadana-release.jks"
 
       - name: Build Signed Release APK
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        if: steps.signing.outputs.has_keystore == 'true'
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/vadana-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -67,25 +83,25 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle :app:assembleRelease --no-daemon
 
-      - name: Build Debug APK (Fork PR fallback without secrets)
-        if: ${{ secrets.KEYSTORE_BASE64 == '' }}
-        run: gradle :app:assembleDebug --no-daemon
-
-      - name: Verify APK Signature & Print Certificate Fingerprint
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+      - name: Verify Signed APK Signature & Certificate Fingerprint
+        if: steps.signing.outputs.has_keystore == 'true'
         run: |
           mkdir -p dist-android
           cp app/build/outputs/apk/release/app-release.apk dist-android/VadanaExtractor.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose --print-certs dist-android/VadanaExtractor.apk
 
-      - name: Upload Android Artifact
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+      - name: Upload Signed Android Release Artifact
+        if: steps.signing.outputs.has_keystore == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: android-release
           path: dist-android/VadanaExtractor.apk
           if-no-files-found: error
+
+      - name: Build Debug APK (PR verification without signing secrets)
+        if: steps.signing.outputs.has_keystore != 'true'
+        run: gradle :app:assembleDebug --no-daemon
 
   build-windows:
     name: Windows Desktop (MSI & Portable)

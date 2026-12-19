@@ -4,12 +4,12 @@ All notable changes to **Vadana Extractor** are documented in this file.
 
 ## [Unreleased — `hardening/v1.8.1`]
 ### Security & Architecture
-- **Full-origin redirect validation (`Scheme + Host + Port`):** `RedirectPolicy` now blocks HTTPS → HTTP downgrade redirects and strips both `Cookie: BREEZESESSION` and `session` query parameters on any origin change (scheme, host, or port).
-- **Scoped Legacy SSL:** When the opt-in university legacy SSL option is enabled, strict RFC 2818 hostname verification (`OkHostnameVerifier`) is preserved and restricted strictly to the user-entered `originHost`.
+- **HTTPS-Only & Strict TLS Only:** Completely removed all custom `X509TrustManager` / Legacy SSL bypasses; initial recording URLs and redirects strictly require `https://` with standard OkHttp TLS chain & hostname verification.
+- **Full-origin redirect validation (`Scheme + Host + Port`):** `RedirectPolicy` blocks HTTPS → HTTP downgrade redirects and strips both `Cookie: BREEZESESSION` and `session` query parameters on any origin change (scheme, host, or port).
 - **Android Service Lifecycle:** Moved `CoroutineScope` and `activeJob` from `ExtractionService.companion` to the `ExtractionService` instance (`onCreate` / `onDestroy`), with automatic `onCancel` cleanup hooks.
 - **Disk Space Diagnostics:** `FileSafety.checkFreeSpaceBytes` logs a warning when `usableSpace == 0` instead of failing falsely on restricted filesystems, while still throwing when reported free space is below 250 MB.
-- **Automated Tests:** Added real local `HttpServer` redirect/cookie-stripping and HTTP download cancellation tests in `:core`, plus a real OS child-process termination test for `DesktopFfmpegRunner.cancelAll()` in `:desktop`.
-- **CI/CD Hardening:** Restricted top-level GitHub Actions permissions to `contents: read` (granting `contents: write` only to `publish-release`), added `pull_request` validation, added `apksigner verify --verbose --print-certs`, and prevented overwriting existing tagged releases.
+- **Automated Tests:** Added HTTPS-only validation, full-origin redirect, real cross-port cookie stripping, real HTTP download cancellation, and real OS child-process FFmpeg termination tests (`:core:test` + `:desktop:test`).
+- **CI/CD Hardening:** Fixed secrets conditional check via step outputs (separating PR Debug APK from mandatory Signed Release APK on `v*` tags), restricted top-level GitHub Actions permissions to `contents: read` (`contents: write` only on `publish-release`), added `apksigner verify --verbose --print-certs`, and prevented overwriting existing tagged releases.
 
 ## [1.8.0] — 2026-12-19
 - Defaulted network layer to standard TLS/SSL verification (removed unconditional trust-all) with cross-host session cookie stripping and private IPv4 rejection.

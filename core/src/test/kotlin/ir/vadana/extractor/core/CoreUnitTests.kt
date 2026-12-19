@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
-import javax.net.ssl.SSLSession
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,17 +23,25 @@ import kotlin.test.assertTrue
 class CoreUnitTests {
 
     @Test
-    fun parseAndValidateRecordingUrls() {
+    fun parseAndValidateRecordingUrlsEnforcesHttpsAndPublicHosts() {
         val valid = RecordingParser.parseRecordingUrl("https://vadavc13.ec.iau.ir/plygkbgc91zwe/?session=breez12345")
         assertEquals("https://vadavc13.ec.iau.ir", valid.host)
         assertEquals("plygkbgc91zwe", valid.recId)
         assertEquals("breez12345", valid.token)
         assertTrue(RecordingParser.isValidRecording(valid))
 
+        // Plain HTTP initial URL must be rejected so Session tokens cannot travel unencrypted
+        val plainHttp = RecordingParser.parseRecordingUrl("http://vadavc13.ec.iau.ir/plygkbgc91zwe/?session=breez12345")
+        assertFalse(RecordingParser.isValidRecording(plainHttp))
+        assertFailsWith<SecurityException> {
+            ConnectClient("http://vadavc13.ec.iau.ir", "breez12345")
+        }
+
+        // Localhost, private IPs, and IPv6 literals must be rejected
         assertFalse(RecordingParser.isValidRecording(RecordingParser.parseRecordingUrl("https://localhost/p123/")))
-        assertFalse(RecordingParser.isValidRecording(RecordingParser.parseRecordingUrl("http://192.168.1.5/p123/")))
-        assertFalse(RecordingParser.isValidRecording(RecordingParser.parseRecordingUrl("http://127.0.0.1/p123/")))
-        assertFalse(RecordingParser.isValidRecording(RecordingParser.parseRecordingUrl("http://[::1]/p123/")))
+        assertFalse(RecordingParser.isValidRecording(RecordingParser.parseRecordingUrl("https://192.168.1.5/p123/")))
+        assertFalse(RecordingParser.isValidRecording(RecordingParser.parseRecordingUrl("https://127.0.0.1/p123/")))
+        assertFalse(RecordingParser.isValidRecording(RecordingParser.parseRecordingUrl("https://[::1]/p123/")))
     }
 
     @Test
@@ -106,7 +113,6 @@ class CoreUnitTests {
             val client = ConnectClient(
                 host = "http://127.0.0.1:${serverA.address.port}",
                 token = "topsecret",
-                allowLegacySsl = false,
                 allowLoopbackForTest = true
             )
             val body = client.getText("/start")
@@ -147,7 +153,6 @@ class CoreUnitTests {
             val client = ConnectClient(
                 host = "http://127.0.0.1:${server.address.port}",
                 token = "",
-                allowLegacySsl = false,
                 allowLoopbackForTest = true
             )
             val errRef = AtomicReference<Throwable?>(null)
@@ -173,18 +178,6 @@ class CoreUnitTests {
             server.stop(0)
             tmpDir.deleteRecursively()
         }
-    }
-
-    @Test
-    fun legacySslHostnameVerifierRejectsOtherHosts() {
-        val verifier = ConnectClient.buildScopedHostnameVerifier("vadavc13.ec.iau.ir")
-        val dummySession = java.lang.reflect.Proxy.newProxyInstance(
-            SSLSession::class.java.classLoader,
-            arrayOf(SSLSession::class.java)
-        ) { _, _, _ -> null } as SSLSession
-
-        assertFalse(verifier.verify("evil.example.com", dummySession))
-        assertFalse(verifier.verify("vadavc13.ec.iau.ir.evil.com", dummySession))
     }
 
     @Test

@@ -6,23 +6,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import okhttp3.internal.tls.OkHostnameVerifier
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.URI
 import java.net.URLDecoder
-import java.security.SecureRandom
-import java.security.cert.CertificateException
-import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipFile
-import javax.net.ssl.HostnameVerifier
-import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 data class Recording(
     val host: String,
@@ -53,11 +45,14 @@ object RedirectPolicy {
         val resolved = current.resolve(locationHeader)
             ?: throw IOException("آدرس تغییر مسیر نامعتبر است.")
 
-        // Strictly block HTTPS -> HTTP downgrade redirects
+        // Strictly block HTTPS -> HTTP downgrade or any non-HTTPS target outside test loopback
         if (current.scheme.equals("https", ignoreCase = true) &&
             resolved.scheme.equals("http", ignoreCase = true)
         ) {
             throw SecurityException("تغییر مسیر ناامن از HTTPS به HTTP مسدود شد.")
+        }
+        if (!allowLoopbackForTest && !resolved.scheme.equals("https", ignoreCase = true)) {
+            throw SecurityException("فقط تغییر مسیر امن HTTPS مجاز است.")
         }
 
         val targetUri = resolved.toUri()
@@ -99,8 +94,12 @@ object RecordingParser {
         return Recording(host = host, recId = recId, token = token)
     }
 
+    /**
+     * Enforces HTTPS-only connections to public hosts (rejects plain HTTP, localhost,
+     * local domains, IPv6 literals, and private/loopback IPv4 addresses).
+     */
     fun isSafePublicHost(uri: URI): Boolean {
-        if (uri.scheme != "http" && uri.scheme != "https") return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
         val hostname = uri.host ?: return false
         if (hostname.equals("localhost", true) ||
             hostname.endsWith(".local", true) ||
@@ -160,8 +159,8 @@ object RecordingParser {
         return bestPath
     }
 
-    fun resolveRoomRecording(rec: Recording, allowLegacySsl: Boolean = false): String? {
-        val client = ConnectClient(rec.host, rec.token, allowLegacySsl = allowLegacySsl)
+    fun resolveRoomRecording(rec: Recording): String? {
+        val client = ConnectClient(rec.host, rec.token)
         return try {
             val page = client.getText("/${rec.recId}/?proto=true") ?: return null
             val scoId = EVENT_SCO_RE.find(page)?.groupValues?.get(1) ?: return null
@@ -176,21 +175,21 @@ object RecordingParser {
 class ConnectClient internal constructor(
     host: String,
     private val token: String,
-    allowLegacySsl: Boolean = false,
     private val allowLoopbackForTest: Boolean = false
 ) {
-    constructor(host: String, token: String, allowLegacySsl: Boolean = false) :
-        this(host, token, allowLegacySsl, allowLoopbackForTest = false)
+    constructor(host: String, token: String) : this(host, token, allowLoopbackForTest = false)
 
     private val baseHost = host.trimEnd('/')
     private val originUrl: HttpUrl = baseHost.toHttpUrlOrNull()
         ?: throw IllegalArgumentException("آدرس میزبان نامعتبر است: $baseHost")
-    private val http: OkHttpClient = if (allowLegacySsl) {
-        buildScopedLegacySslClient(originUrl.host)
-    } else {
-        buildStandardClient()
-    }
+    private val http: OkHttpClient = buildStandardClient()
     private val cancelled = AtomicBoolean(false)
+
+    init {
+        if (!allowLoopbackForTest && !originUrl.scheme.equals("https", ignoreCase = true)) {
+            throw SecurityException("فقط اتصال امن HTTPS پشتیبانی می‌شود.")
+        }
+    }
 
     @Volatile
     private var activeCall: Call? = null
@@ -238,7 +237,7 @@ class ConnectClient internal constructor(
                 call.execute()
             } catch (e: SSLException) {
                 throw RuntimeException(
-                    "خطای گواهی SSL سرور (${e.message ?: "TLS"}). اگر از معتبر بودن سرور دانشگاه مطمئن هستید، گزینه «سازگاری با گواهی SSL دانشگاهی» را فعال کنید.",
+                    "خطای اعتبارسنجی گواهی TLS/SSL سرور (${e.message ?: "SSL"}). برای حفظ امنیت Session، اتصال به سرور دارای گواهی نامعتبر مسدود شد.",
                     e
                 )
             } finally {
@@ -386,48 +385,6 @@ class ConnectClient internal constructor(
     companion object {
         private fun buildStandardClient(): OkHttpClient {
             return OkHttpClient.Builder()
-                .connectTimeout(25, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
-                .writeTimeout(30, TimeUnit.SECONDS)
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .build()
-        }
-
-        /**
-         * Preserves strict RFC 2818 hostname verification (OkHostnameVerifier) AND restricts
-         * legacy certificate acceptance strictly to the single user-chosen originHost.
-         */
-        internal fun buildScopedHostnameVerifier(originHost: String): HostnameVerifier {
-            return HostnameVerifier { hostname, session ->
-                if (!hostname.equals(originHost, ignoreCase = true)) {
-                    false
-                } else {
-                    OkHostnameVerifier.verify(hostname, session)
-                }
-            }
-        }
-
-        private fun buildScopedLegacySslClient(originHost: String): OkHttpClient {
-            val legacyChainTrust = arrayOf<TrustManager>(object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                    throw CertificateException("Client certificates are not supported")
-                }
-
-                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                    if (chain.isNullOrEmpty()) {
-                        throw CertificateException("Empty server certificate chain")
-                    }
-                }
-
-                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-            })
-            val sslContext = SSLContext.getInstance("TLS").apply {
-                init(null, legacyChainTrust, SecureRandom())
-            }
-            return OkHttpClient.Builder()
-                .sslSocketFactory(sslContext.socketFactory, legacyChainTrust[0] as X509TrustManager)
-                .hostnameVerifier(buildScopedHostnameVerifier(originHost))
                 .connectTimeout(25, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
