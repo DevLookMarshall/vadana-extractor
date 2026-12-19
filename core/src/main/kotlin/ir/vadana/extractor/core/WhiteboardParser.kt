@@ -21,6 +21,7 @@ enum class OutputMode(val title: String, val subtitle: String) {
 
 enum class SmartItemState {
     SAVED,
+    INCLUDED_IN_VIDEO,
     NOT_AVAILABLE,
     SKIPPED_OFFLINE,
     FAILED
@@ -52,7 +53,8 @@ data class SmartDownloadSummary(
             whiteboardPdfFile: File?,
             whiteboardError: String? = null,
             audioFile: File?,
-            audioError: String? = null
+            audioError: String? = null,
+            audioIncludedInVideo: Boolean = false
         ): SmartDownloadSummary {
             val videoItem = when {
                 videoFile != null && videoFile.exists() -> SmartItemResult(
@@ -118,6 +120,11 @@ data class SmartDownloadSummary(
                     detail = "${audioFile.name} (${fmtSize(audioFile.length())})",
                     files = listOf(audioFile)
                 )
+                audioIncludedInVideo -> SmartItemResult(
+                    label = "صوت کلاس",
+                    state = SmartItemState.INCLUDED_IN_VIDEO,
+                    detail = "داخل فیلم کامل (MP4) موجود است (ذخیره جداگانه غیرفعال بود)"
+                )
                 audioError != null -> SmartItemResult(
                     label = "صوت مستقل کلاس (M4A)",
                     state = SmartItemState.FAILED,
@@ -133,17 +140,23 @@ data class SmartDownloadSummary(
             val items = listOf(videoItem, slidesItem, wbItem, audioItem)
             val savedCount = items.count { it.state == SmartItemState.SAVED }
             val hasVideo = videoItem.state == SmartItemState.SAVED
-            val hasAudio = audioItem.state == SmartItemState.SAVED
+            val hasAudio = audioItem.state == SmartItemState.SAVED || audioItem.state == SmartItemState.INCLUDED_IN_VIDEO
             val hasSlides = slidesItem.state == SmartItemState.SAVED
             val hasWb = wbItem.state == SmartItemState.SAVED
 
             val headline = when {
-                savedCount == 4 -> "همه ۴ مورد (فیلم، PDF خام، PDF دست‌نویس و صوت) با موفقیت استخراج شدند."
                 savedCount == 0 -> "هیچ محتوای قابل استخراجی در این کلاس پیدا نشد."
-                !hasVideo && hasAudio && !hasSlides && !hasWb -> "در این کلاس فقط صوت ضبط شده بود (فیلم و PDF نداشت)."
-                hasVideo && !hasAudio -> "فقط محتوای تصویری/تخته در این کلاس بود (صوت نداشت)."
-                hasVideo && hasAudio && !hasSlides -> "فیلم و صوت کلاس آماده شد؛ فایل PDF خام در این کلاس وجود نداشت."
-                else -> "$savedCount مورد از ۴ مورد موجود در این کلاس با موفقیت استخراج شد."
+                hasVideo && hasSlides && hasWb && audioItem.state == SmartItemState.SAVED ->
+                    "همه ۴ مورد (فیلم، PDF خام، PDF دست‌نویس و صوت جداگانه) استخراج شدند."
+                hasVideo && hasSlides && hasWb ->
+                    "فیلم کامل (همراه با صدا)، PDF خام و PDF دست‌نویس با موفقیت استخراج شدند."
+                !hasVideo && audioItem.state == SmartItemState.SAVED && !hasSlides && !hasWb ->
+                    "در این کلاس فقط صوت ضبط شده بود (فیلم و PDF نداشت)."
+                hasVideo && !hasAudio ->
+                    "فقط محتوای تصویری/تخته در این کلاس بود (صوت نداشت)."
+                hasVideo && !hasSlides ->
+                    "فیلم کامل (همراه با صدا) آماده شد؛ فایل PDF خام در این کلاس وجود نداشت."
+                else -> "$savedCount مورد موجود در این کلاس با موفقیت استخراج شد."
             }
 
             return SmartDownloadSummary(headline = headline, items = items)

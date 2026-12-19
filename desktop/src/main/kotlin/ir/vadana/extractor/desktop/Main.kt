@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.Stop
@@ -64,6 +65,8 @@ import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -327,7 +330,7 @@ private fun ProMaxDesktopShell(
                                 color = t.foreground
                             )
                             Text(
-                                text = "نسخه ۱.۷.۰ • دسکتاپ",
+                                text = "نسخه ۱.۷.۱ • دسکتاپ",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = t.tertiaryForeground
                             )
@@ -802,15 +805,15 @@ private fun ExtractorWorkspace(
 
                     // Smart Download Hero Option
                     val smartSelected = state.mode == OutputMode.SMART_ALL
-                    val smartBg by animateColorAsState(if (smartSelected) t.primaryTint else t.cardMuted, tween(160))
-                    val smartBorder = if (smartSelected) t.primary else t.border
+                    val smartBg by animateColorAsState(if (smartSelected) t.cta.copy(alpha = 0.14f) else t.cardMuted, tween(160))
+                    val smartBorder = if (smartSelected) t.cta else t.border
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(9.dp))
                             .background(smartBg)
-                            .border(if (smartSelected) 1.5.dp else 1.dp, smartBorder, RoundedCornerShape(9.dp))
+                            .border(if (smartSelected) 2.dp else 1.dp, smartBorder, RoundedCornerShape(9.dp))
                             .pointerHoverIcon(if (!state.isRunning) PointerIcon.Hand else PointerIcon.Default)
                             .clickable(enabled = !state.isRunning) { controller.onModeChange(OutputMode.SMART_ALL) }
                             .padding(horizontal = 14.dp, vertical = 13.dp),
@@ -821,14 +824,14 @@ private fun ExtractorWorkspace(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (smartSelected) t.primary else t.cardFill)
-                                .border(1.dp, if (smartSelected) t.primary else t.border, RoundedCornerShape(8.dp)),
+                                .background(if (smartSelected) t.cta else t.cardFill)
+                                .border(1.dp, if (smartSelected) t.cta else t.border, RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = null,
-                                tint = if (smartSelected) t.onPrimary else t.primary,
+                                tint = if (smartSelected) t.onCta else t.primary,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -840,19 +843,20 @@ private fun ExtractorWorkspace(
                                 Text(
                                     text = OutputMode.SMART_ALL.title,
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = t.foreground
+                                    fontWeight = if (smartSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (smartSelected) t.cta else t.foreground
                                 )
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(5.dp))
-                                        .background(t.cta)
+                                        .background(if (smartSelected) t.cta else t.primaryTint)
                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = "پیشنهادی • هوشمند",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = t.onCta
+                                        color = if (smartSelected) t.onCta else t.primary
                                     )
                                 }
                             }
@@ -862,40 +866,75 @@ private fun ExtractorWorkspace(
                                 color = t.mutedForeground
                             )
                         }
+                        Icon(
+                            imageVector = if (smartSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                            contentDescription = if (smartSelected) "انتخاب شده" else "انتخاب نشده",
+                            tint = if (smartSelected) t.cta else t.tertiaryForeground,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
 
-                    // Smart Download Explanation InfoBar
+                    // Smart Download Explanation InfoBar + Separate Audio Checkbox
                     AnimatedVisibility(
                         visible = smartSelected,
                         enter = fadeIn(tween(180)) + expandVertically(tween(180)),
                         exit = fadeOut(tween(150)) + shrinkVertically(tween(150))
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(t.infoBg)
                                 .border(1.dp, t.primary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                                 .padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                tint = t.primary,
-                                modifier = Modifier.size(18.dp).padding(top = 2.dp)
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = "چطور کار می‌کند؟",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = t.foreground
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = t.primary,
+                                    modifier = Modifier.size(18.dp).padding(top = 2.dp)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = "چطور کار می‌کند؟",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = t.foreground
+                                    )
+                                    Text(
+                                        text = "تمامی موارد موجود در کلاس به‌صورت یک‌جا استخراج می‌شوند: «فیلم کامل کلاس (همراه با صدا) + فایل PDF خام + PDF دست‌نویس وایت‌بورد». اگر کلاس فقط صوت بود، خودکار فایل صوتی M4A استخراج می‌شود و در پایان گزارش کامل نمایش داده می‌شود.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = t.mutedForeground
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .pointerHoverIcon(if (!state.isRunning) PointerIcon.Hand else PointerIcon.Default)
+                                    .clickable(enabled = !state.isRunning) {
+                                        controller.onSmartSeparateAudioChange(!state.smartIncludeSeparateAudio)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = state.smartIncludeSeparateAudio,
+                                    onCheckedChange = if (!state.isRunning) controller::onSmartSeparateAudioChange else null,
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = t.cta,
+                                        checkmarkColor = t.onCta
+                                    )
                                 )
                                 Text(
-                                    text = "تمامی موارد موجود در کلاس به‌صورت یک‌جا استخراج می‌شوند: «فیلم کامل کلاس (MP4) + فایل PDF خام + PDF دست‌نویس وایت‌بورد + صوت مستقل کلاس (M4A)». اگر موردی در کلاس نباشد (مثلاً PDF خام نباشد یا فقط صوت باشد)، به‌طور هوشمند رد می‌شود و در پایان گزارش کامل نمایش داده می‌شود.",
+                                    text = "ذخیره فایل صوتی جداگانه (M4A) حتی در صورت وجود فیلم",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = t.mutedForeground
+                                    color = t.foreground
                                 )
                             }
                         }
@@ -935,7 +974,7 @@ private fun ExtractorWorkspace(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(if (sel) t.primary else Color.Transparent)
+                                            .background(if (sel) t.cta else Color.Transparent)
                                             .pointerHoverIcon(if (!state.isRunning) PointerIcon.Hand else PointerIcon.Default)
                                             .clickable(enabled = !state.isRunning) { controller.onQualityChange(q) }
                                             .padding(vertical = 8.dp),
@@ -945,7 +984,7 @@ private fun ExtractorWorkspace(
                                             text = q.label,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (sel) t.onPrimary else t.mutedForeground
+                                            color = if (sel) t.onCta else t.mutedForeground
                                         )
                                     }
                                 }
@@ -1128,6 +1167,7 @@ private fun SmartResultCard(
                 summary.items.forEach { item ->
                     val (icon, tint, bg) = when (item.state) {
                         SmartItemState.SAVED -> Triple(Icons.Rounded.CheckCircle, t.success, t.successBg)
+                        SmartItemState.INCLUDED_IN_VIDEO -> Triple(Icons.Rounded.CheckCircle, t.primary, t.infoBg)
                         SmartItemState.NOT_AVAILABLE -> Triple(Icons.Rounded.Info, t.mutedForeground, t.cardMuted)
                         SmartItemState.SKIPPED_OFFLINE -> Triple(Icons.Rounded.WarningAmber, t.warning, t.warningBg)
                         SmartItemState.FAILED -> Triple(Icons.Rounded.ErrorOutline, t.destructive, t.destructiveBg)
@@ -1179,29 +1219,41 @@ private fun ModeFlatTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg by animateColorAsState(if (selected) t.primaryTint else t.cardMuted, tween(160))
-    val border = if (selected) t.primary else t.border
+    val bg by animateColorAsState(if (selected) t.cta.copy(alpha = 0.14f) else t.cardMuted, tween(160))
+    val border = if (selected) t.cta else t.border
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .border(if (selected) 1.5.dp else 1.dp, border, RoundedCornerShape(8.dp))
+            .border(if (selected) 2.dp else 1.dp, border, RoundedCornerShape(8.dp))
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) t.primary else t.mutedForeground,
-            modifier = Modifier.size(20.dp)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) t.cta else t.mutedForeground,
+                modifier = Modifier.size(20.dp)
+            )
+            Icon(
+                imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = if (selected) "انتخاب شده" else "انتخاب نشده",
+                tint = if (selected) t.cta else t.tertiaryForeground,
+                modifier = Modifier.size(17.dp)
+            )
+        }
         Text(
             text = mode.title,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = t.foreground,
+            color = if (selected) t.cta else t.foreground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

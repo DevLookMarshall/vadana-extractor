@@ -33,6 +33,7 @@ data class DesktopUiState(
     val localZipPath: String? = null,
     val customName: String = "",
     val mode: OutputMode = OutputMode.SMART_ALL,
+    val smartIncludeSeparateAudio: Boolean = false,
     val quality: VideoQuality = VideoQuality.FHD_1080,
     val outputDir: File = defaultOutputDir(),
     val isRunning: Boolean = false,
@@ -88,6 +89,7 @@ class DesktopController {
     fun onUrlChange(url: String) = _state.update { it.copy(url = url, localZipPath = null, error = null) }
     fun onCustomNameChange(name: String) = _state.update { it.copy(customName = name) }
     fun onModeChange(mode: OutputMode) = _state.update { it.copy(mode = mode) }
+    fun onSmartSeparateAudioChange(enabled: Boolean) = _state.update { it.copy(smartIncludeSeparateAudio = enabled) }
     fun onQualityChange(quality: VideoQuality) = _state.update { it.copy(quality = quality) }
 
     fun onLocalZipSelected(file: File) {
@@ -257,40 +259,24 @@ class DesktopController {
 
                     when (mode) {
                         OutputMode.SMART_ALL -> {
+                            val includeSepAudio = _state.value.smartIncludeSeparateAudio
                             // 1) Raw slides / PDFs
                             var rawSlides = emptyList<File>()
                             val slidesSkippedOffline = client == null
                             if (client != null) {
-                                updateProgress("دانلود هوشمند (۱/۴): بررسی فایل‌های PDF خام و اسلایدها...", 22)
+                                updateProgress("دانلود هوشمند (۱/۳): بررسی فایل‌های PDF خام و اسلایدها...", 22)
                                 rawSlides = runCatching {
                                     SlidesExtractor.downloadSlides(client, zf, sessionOutDir) { d, tot ->
                                         log("Smart Raw Slide $d/$tot")
-                                        updateProgress("دانلود هوشمند (۱/۴): دریافت فایل خام $d از $tot...", 23 + (5 * d / tot.coerceAtLeast(1)))
+                                        updateProgress("دانلود هوشمند (۱/۳): دریافت فایل خام $d از $tot...", 23 + (5 * d / tot.coerceAtLeast(1)))
                                     }
                                 }.onFailure { log("Smart Raw Slides note: ${it.message}") }.getOrDefault(emptyList())
                             }
                             val pdfPaths = rawSlides.filter { it.extension.equals("pdf", true) }
                             log("Smart: rawSlides=${rawSlides.size}, bgPdfs=${pdfPaths.size}")
 
-                            // 2) Standalone audio
-                            updateProgress("دانلود هوشمند (۲/۴): استخراج صوت مستقل کلاس...", 30)
-                            var audioErr: String? = null
-                            val audioFile = try {
-                                TimelineCore.extractAudio(
-                                    DesktopFfmpegRunner,
-                                    zf,
-                                    File(workDir, "smart_audio"),
-                                    File(sessionOutDir, "${baseName}_audio.m4a")
-                                )
-                            } catch (e: Exception) {
-                                audioErr = e.message
-                                log("Smart Audio error: ${e.message}")
-                                null
-                            }
-                            log("Smart: audio=${audioFile?.name ?: "none"}")
-
-                            // 3) Handwritten whiteboard PDF
-                            updateProgress("دانلود هوشمند (۳/۴): ساخت PDF دست‌نویس وایت‌بورد...", 38)
+                            // 2) Handwritten whiteboard PDF
+                            updateProgress("دانلود هوشمند (۲/۳): ساخت PDF دست‌نویس وایت‌بورد...", 30)
                             var wbErr: String? = null
                             val wbFile = try {
                                 DesktopWhiteboardEngine.makePdf(
@@ -305,8 +291,8 @@ class DesktopController {
                             }
                             log("Smart: whiteboardPdf=${wbFile?.name ?: "none"}")
 
-                            // 4) Full synced video
-                            updateProgress("دانلود هوشمند (۴/۴): ساخت فیلم کامل کلاس...", 46)
+                            // 3) Full synced video
+                            updateProgress("دانلود هوشمند (۳/۳): ساخت فیلم کامل کلاس...", 38)
                             var videoErr: String? = null
                             var lastLoggedPct = -1
                             val videoFile = try {
@@ -318,12 +304,12 @@ class DesktopController {
                                     quality = quality,
                                     maxFps = 1f
                                 ) { msg, rawPct ->
-                                    val mapped = (46 + ((rawPct - 25).coerceAtLeast(0) * 53 / 75)).coerceIn(46, 99)
+                                    val mapped = (38 + ((rawPct - 25).coerceAtLeast(0) * 56 / 75)).coerceIn(38, 94)
                                     if (mapped != lastLoggedPct) {
                                         lastLoggedPct = mapped
                                         log("[$mapped%] $msg")
                                     }
-                                    updateProgress("دانلود هوشمند (۴/۴): $msg", mapped)
+                                    updateProgress("دانلود هوشمند (۳/۳): $msg", mapped)
                                 }
                             } catch (e: Exception) {
                                 videoErr = e.message
@@ -331,6 +317,29 @@ class DesktopController {
                                 null
                             }
                             log("Smart: video=${videoFile?.name ?: "none"}")
+
+                            // 4) Standalone audio: ONLY if no video OR user explicitly requested separate M4A
+                            var audioErr: String? = null
+                            var audioFile: File? = null
+                            val hasAudioStream = TimelineCore.mainAudioSegments(zf, minBytes = 50_000L).isNotEmpty()
+                            val audioIncludedInVideo = (videoFile != null && !includeSepAudio && hasAudioStream)
+
+                            if (videoFile == null || includeSepAudio) {
+                                updateProgress("استخراج فایل صوتی مستقل (M4A)...", 95)
+                                audioFile = try {
+                                    TimelineCore.extractAudio(
+                                        DesktopFfmpegRunner,
+                                        zf,
+                                        File(workDir, "smart_audio"),
+                                        File(sessionOutDir, "${baseName}_audio.m4a")
+                                    )
+                                } catch (e: Exception) {
+                                    audioErr = e.message
+                                    log("Smart Audio error: ${e.message}")
+                                    null
+                                }
+                            }
+                            log("Smart: audio=${audioFile?.name ?: if (audioIncludedInVideo) "included_in_video" else "none"}")
 
                             val summary = SmartDownloadSummary.build(
                                 videoFile = videoFile,
@@ -340,7 +349,8 @@ class DesktopController {
                                 whiteboardPdfFile = wbFile,
                                 whiteboardError = wbErr,
                                 audioFile = audioFile,
-                                audioError = audioErr
+                                audioError = audioErr,
+                                audioIncludedInVideo = audioIncludedInVideo
                             )
                             _state.update { it.copy(smartSummary = summary, lastSessionDir = sessionOutDir) }
                             if (summary.items.none { it.state == SmartItemState.SAVED }) {

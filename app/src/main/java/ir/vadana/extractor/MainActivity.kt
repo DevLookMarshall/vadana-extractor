@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.Stop
@@ -72,6 +73,8 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -430,7 +433,7 @@ fun VadanaAppScreen(
                             ) {
                                 Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("جای‌گذاری لینک", style = ty.labelLarge)
+                                Text("جای‌گذاری", style = ty.labelLarge, maxLines = 1)
                             }
 
                             if (!state.isRunning) {
@@ -451,7 +454,8 @@ fun VadanaAppScreen(
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = if (state.mode == OutputMode.SMART_ALL) "شروع هوشمند" else "ادامه و شروع",
-                                        style = ty.labelLarge
+                                        style = ty.labelLarge,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -494,26 +498,55 @@ fun VadanaAppScreen(
                                 exit = fadeOut() + shrinkVertically()
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = cs.secondaryContainer.copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = cs.secondaryContainer.copy(alpha = 0.7f),
+                                    border = BorderStroke(1.dp, cs.outlineVariant),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
+                                    Column(
                                         modifier = Modifier.padding(12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.Top
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Info,
-                                            contentDescription = null,
-                                            tint = cs.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = "دانلود هوشمند همه موارد موجود را یک‌جا می‌گیرد: فیلم کامل کلاس + PDF خام + PDF دست‌نویس + صوت کلاس. اگر موردی در کلاس نباشد، خودکار رد می‌شود و در پایان گزارش دقیق نمایش داده می‌شود.",
-                                            style = ty.bodySmall,
-                                            color = cs.onSecondaryContainer
-                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Info,
+                                                contentDescription = null,
+                                                tint = cs.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "همه موارد موجود را یک‌جا می‌گیرد: فیلم کامل کلاس (همراه با صدا) + PDF خام + PDF دست‌نویس. اگر کلاس فقط صوت بود، خودکار M4A استخراج می‌شود و در پایان گزارش دقیق نمایش داده می‌شود.",
+                                                style = ty.bodySmall,
+                                                color = cs.onSecondaryContainer
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable(enabled = !state.isRunning) {
+                                                    vm.onSmartSeparateAudioChange(!state.smartIncludeSeparateAudio)
+                                                }
+                                                .padding(vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Checkbox(
+                                                checked = state.smartIncludeSeparateAudio,
+                                                onCheckedChange = if (!state.isRunning) vm::onSmartSeparateAudioChange else null,
+                                                colors = CheckboxDefaults.colors(
+                                                    checkedColor = cs.tertiary,
+                                                    checkmarkColor = cs.onTertiary
+                                                )
+                                            )
+                                            Text(
+                                                text = "ذخیره فایل صوتی جداگانه (M4A) حتی در صورت وجود فیلم",
+                                                style = ty.bodySmall,
+                                                color = cs.onSurface
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -569,8 +602,9 @@ fun VadanaAppScreen(
                         ) {
                             state.smartSummary?.let { summary ->
                                 Surface(
-                                    shape = RoundedCornerShape(18.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = cs.surfaceContainer,
+                                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
@@ -584,14 +618,15 @@ fun VadanaAppScreen(
                                             color = cs.onSurface
                                         )
                                         summary.items.forEach { item ->
+                                            val isPositive = item.state == SmartItemState.SAVED || item.state == SmartItemState.INCLUDED_IN_VIDEO
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = if (item.state == SmartItemState.SAVED) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
+                                                    imageVector = if (isPositive) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
                                                     contentDescription = null,
-                                                    tint = if (item.state == SmartItemState.SAVED) cs.primary else cs.onSurfaceVariant,
+                                                    tint = if (isPositive) cs.primary else cs.onSurfaceVariant,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Text(
@@ -619,8 +654,9 @@ fun VadanaAppScreen(
                                     modifier = Modifier.padding(top = 4.dp)
                                 )
                                 Surface(
-                                    shape = CircleShape,
+                                    shape = RoundedCornerShape(12.dp),
                                     color = cs.surfaceContainer,
+                                    border = BorderStroke(1.dp, cs.outlineVariant),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -630,18 +666,18 @@ fun VadanaAppScreen(
                                         VideoQuality.entries.forEach { q ->
                                             val isSelected = state.quality == q
                                             val bg by animateColorAsState(
-                                                if (isSelected) cs.primaryContainer else Color.Transparent,
+                                                if (isSelected) cs.tertiary else Color.Transparent,
                                                 label = "qBg"
                                             )
                                             val fg by animateColorAsState(
-                                                if (isSelected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                                if (isSelected) cs.onTertiary else cs.onSurfaceVariant,
                                                 label = "qFg"
                                             )
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .height(44.dp)
-                                                    .clip(CircleShape)
+                                                    .clip(RoundedCornerShape(9.dp))
                                                     .background(bg)
                                                     .clickable(enabled = !state.isRunning) { vm.onQualityChange(q) },
                                                 contentAlignment = Alignment.Center
@@ -1116,42 +1152,56 @@ private fun ModeTonalCard(
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
     val container by animateColorAsState(
-        if (selected) cs.primaryContainer else cs.surfaceContainer,
+        if (selected) cs.tertiary.copy(alpha = 0.16f) else cs.surfaceContainer,
         label = "modeBg"
     )
-    val contentColor by animateColorAsState(
-        if (selected) cs.onPrimaryContainer else cs.onSurface,
-        label = "modeFg"
+    val borderColor by animateColorAsState(
+        if (selected) cs.tertiary else cs.outlineVariant,
+        label = "modeBorder"
     )
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         color = container,
+        border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(enabled = enabled, onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
-                modifier = Modifier.size(24.dp)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) cs.tertiary else cs.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp)
+                )
+                Icon(
+                    imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = if (selected) "انتخاب شده" else "انتخاب نشده",
+                    tint = if (selected) cs.tertiary else cs.onSurfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
             Text(
                 text = mode.title,
                 style = ty.titleSmall,
-                color = contentColor,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (selected) cs.tertiary else cs.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = mode.subtitle,
                 style = ty.bodySmall,
-                color = if (selected) cs.onPrimaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant,
+                color = if (selected) cs.onSurface.copy(alpha = 0.85f) else cs.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )

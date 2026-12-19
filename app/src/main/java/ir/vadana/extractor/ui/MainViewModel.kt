@@ -30,6 +30,7 @@ data class UiState(
     val customName: String = "",
     val showNameSheet: Boolean = false,
     val mode: OutputMode = OutputMode.SMART_ALL,
+    val smartIncludeSeparateAudio: Boolean = false,
     val quality: VideoQuality = VideoQuality.HD_720,
     val isRunning: Boolean = false,
     val statusText: String = "لینک ضبط‌شده وادانا را وارد کنید",
@@ -118,6 +119,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onModeChange(mode: OutputMode) {
         _state.update { it.copy(mode = mode) }
+    }
+
+    fun onSmartSeparateAudioChange(enabled: Boolean) {
+        _state.update { it.copy(smartIncludeSeparateAudio = enabled) }
     }
 
     fun onQualityChange(quality: VideoQuality) {
@@ -236,34 +241,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
                     when (mode) {
                         OutputMode.SMART_ALL -> {
+                            val includeSepAudio = _state.value.smartIncludeSeparateAudio
                             _state.update { it.copy(smartSummary = null) }
                             // 1) Raw slides / PDFs
-                            updateProgress("دانلود هوشمند (۱/۴): بررسی فایل‌های PDF خام...", 22)
+                            updateProgress("دانلود هوشمند (۱/۳): بررسی فایل‌های PDF خام...", 22)
                             val rawSlides = runCatching {
                                 SlidesExtractor.downloadSlides(client, zf, sessionOutDir) { d, tot ->
                                     log("Smart Raw Slide $d/$tot")
-                                    updateProgress("دانلود هوشمند (۱/۴): فایل خام $d از $tot...", 23 + (5 * d / tot.coerceAtLeast(1)))
+                                    updateProgress("دانلود هوشمند (۱/۳): فایل خام $d از $tot...", 23 + (5 * d / tot.coerceAtLeast(1)))
                                 }
                             }.onFailure { log("Smart Raw Slides note: ${it.message}") }.getOrDefault(emptyList())
                             rawSlides.forEach { exportToPublicDownloads(it) }
                             val pdfPaths = rawSlides.filter { it.extension.equals("pdf", true) }
 
-                            // 2) Standalone audio
-                            updateProgress("دانلود هوشمند (۲/۴): استخراج صوت مستقل کلاس...", 30)
-                            var audioErr: String? = null
-                            val audioFile = try {
-                                val audioOut = File(sessionOutDir, "${baseName}_audio.m4a")
-                                TimelineAndAudio.extractAudio(zf, File(workDir, "smart_audio"), audioOut)?.also {
-                                    exportToPublicDownloads(it)
-                                }
-                            } catch (e: Exception) {
-                                audioErr = e.message
-                                log("Smart Audio error: ${e.message}")
-                                null
-                            }
-
-                            // 3) Handwritten whiteboard PDF
-                            updateProgress("دانلود هوشمند (۳/۴): ساخت PDF دست‌نویس وایت‌بورد...", 38)
+                            // 2) Handwritten whiteboard PDF
+                            updateProgress("دانلود هوشمند (۲/۳): ساخت PDF دست‌نویس وایت‌بورد...", 30)
                             var wbErr: String? = null
                             val wbFile = try {
                                 val wbOut = File(sessionOutDir, "${baseName}_whiteboard.pdf")
@@ -276,8 +268,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 null
                             }
 
-                            // 4) Full synced video
-                            updateProgress("دانلود هوشمند (۴/۴): ساخت فیلم کامل کلاس...", 46)
+                            // 3) Full synced video
+                            updateProgress("دانلود هوشمند (۳/۳): ساخت فیلم کامل کلاس...", 38)
                             var videoErr: String? = null
                             val videoFile = try {
                                 val mp4Out = File(sessionOutDir, "${baseName}_video.mp4")
@@ -288,14 +280,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     pdfPaths = pdfPaths,
                                     quality = quality
                                 ) { stage, rawPct ->
-                                    val mapped = (46 + ((rawPct - 25).coerceAtLeast(0) * 53 / 75)).coerceIn(46, 99)
+                                    val mapped = (38 + ((rawPct - 25).coerceAtLeast(0) * 56 / 75)).coerceIn(38, 94)
                                     log("[$mapped%] $stage")
-                                    updateProgress("دانلود هوشمند (۴/۴): $stage", mapped)
+                                    updateProgress("دانلود هوشمند (۳/۳): $stage", mapped)
                                 }?.also { exportToPublicDownloads(it) }
                             } catch (e: Exception) {
                                 videoErr = e.message
                                 log("Smart Video error: ${e.message}")
                                 null
+                            }
+
+                            // 4) Standalone audio: ONLY if no video OR user explicitly checked separate M4A
+                            var audioErr: String? = null
+                            var audioFile: File? = null
+                            val hasAudioStream = TimelineAndAudio.mainAudioSegments(zf, minBytes = 50_000L).isNotEmpty()
+                            val audioIncludedInVideo = (videoFile != null && !includeSepAudio && hasAudioStream)
+
+                            if (videoFile == null || includeSepAudio) {
+                                updateProgress("استخراج فایل صوتی مستقل (M4A)...", 95)
+                                audioFile = try {
+                                    val audioOut = File(sessionOutDir, "${baseName}_audio.m4a")
+                                    TimelineAndAudio.extractAudio(zf, File(workDir, "smart_audio"), audioOut)?.also {
+                                        exportToPublicDownloads(it)
+                                    }
+                                } catch (e: Exception) {
+                                    audioErr = e.message
+                                    log("Smart Audio error: ${e.message}")
+                                    null
+                                }
                             }
 
                             val summary = SmartDownloadSummary.build(
@@ -305,7 +317,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 whiteboardPdfFile = wbFile,
                                 whiteboardError = wbErr,
                                 audioFile = audioFile,
-                                audioError = audioErr
+                                audioError = audioErr,
+                                audioIncludedInVideo = audioIncludedInVideo
                             )
                             _state.update { it.copy(smartSummary = summary) }
                             if (summary.items.none { it.state == SmartItemState.SAVED }) {
