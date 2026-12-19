@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 class ExtractionService : Service() {
@@ -22,6 +23,8 @@ class ExtractionService : Service() {
     private lateinit var serviceScope: CoroutineScope
     private var activeJob: Job? = null
     private var activeCancelHook: (() -> Unit)? = null
+    private val isRunningTask = AtomicBoolean(false)
+    private val notifLock = Any()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -29,6 +32,7 @@ class ExtractionService : Service() {
         super.onCreate()
         createChannel()
         serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        activeInstance = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -36,7 +40,10 @@ class ExtractionService : Service() {
             ACTION_START -> {
                 val text = intent.getStringExtra(EXTRA_TEXT) ?: "در حال پردازش کلاس..."
                 val pct = intent.getIntExtra(EXTRA_PROGRESS, 0)
-                startForeground(NOTIF_ID, buildNotification(text, pct))
+                synchronized(notifLock) {
+                    isRunningTask.set(true)
+                    startForeground(NOTIF_ID, buildNotification(text, pct))
+                }
 
                 val pending = pendingTask.getAndSet(null)
                 if (pending != null) {
@@ -46,36 +53,65 @@ class ExtractionService : Service() {
                         try {
                             pending.block()
                         } finally {
-                            activeCancelHook = null
-                            stopForeground(STOP_FOREGROUND_REMOVE)
-                            stopSelf()
+                            finishAndClearNotification()
                         }
                     }
+                } else {
+                    finishAndClearNotification()
                 }
             }
-            ACTION_UPDATE -> {
-                val text = intent.getStringExtra(EXTRA_TEXT) ?: "در حال پردازش..."
-                val pct = intent.getIntExtra(EXTRA_PROGRESS, 0)
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.notify(NOTIF_ID, buildNotification(text, pct))
-            }
             ACTION_STOP -> {
-                activeCancelHook?.invoke()
-                activeCancelHook = null
-                activeJob?.cancel()
-                activeJob = null
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                cancelAndStop()
+            }
+            else -> {
+                if (!isRunningTask.get()) {
+                    finishAndClearNotification()
+                }
             }
         }
         return START_NOT_STICKY
     }
 
-    override fun onDestroy() {
+    private fun updateNotificationIfRunning(text: String, pct: Int) {
+        synchronized(notifLock) {
+            if (!isRunningTask.get()) return
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID, buildNotification(text, pct))
+        }
+    }
+
+    private fun finishAndClearNotification() {
+        synchronized(notifLock) {
+            isRunningTask.set(false)
+            activeCancelHook = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID)
+        }
+        stopSelf()
+    }
+
+    private fun cancelAndStop() {
         activeCancelHook?.invoke()
         activeCancelHook = null
         activeJob?.cancel()
         activeJob = null
+        finishAndClearNotification()
+    }
+
+    override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        activeCancelHook?.invoke()
+        activeCancelHook = null
+        activeJob?.cancel()
+        activeJob = null
+        synchronized(notifLock) {
+            isRunningTask.set(false)
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID)
+        }
         if (::serviceScope.isInitialized) {
             serviceScope.cancel()
         }
@@ -114,11 +150,12 @@ class ExtractionService : Service() {
         const val CHANNEL_ID = "vadana_extraction"
         const val NOTIF_ID = 1001
         const val ACTION_START = "START"
-        const val ACTION_UPDATE = "UPDATE"
         const val ACTION_STOP = "STOP"
         const val EXTRA_TEXT = "text"
         const val EXTRA_PROGRESS = "progress"
 
+        @Volatile
+        private var activeInstance: ExtractionService? = null
         private val pendingTask = AtomicReference<ServiceTask?>(null)
 
         fun launchInService(
@@ -150,19 +187,20 @@ class ExtractionService : Service() {
         }
 
         fun update(context: Context, text: String, progress: Int) {
-            val i = Intent(context, ExtractionService::class.java).apply {
-                action = ACTION_UPDATE
-                putExtra(EXTRA_TEXT, text)
-                putExtra(EXTRA_PROGRESS, progress)
-            }
-            context.startService(i)
+            // Update synchronously on active service instance under notifLock so
+            // queued intents can never re-post an ongoing notification after completion.
+            if (progress >= 100) return
+            activeInstance?.updateNotificationIfRunning(text, progress)
         }
 
         fun stop(context: Context) {
-            val i = Intent(context, ExtractionService::class.java).apply {
-                action = ACTION_STOP
+            val inst = activeInstance
+            if (inst != null) {
+                inst.cancelAndStop()
+            } else {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(NOTIF_ID)
             }
-            context.startService(i)
         }
     }
 }

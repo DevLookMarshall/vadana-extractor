@@ -38,7 +38,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "VadanaExtractor"
-            packageVersion = "1.8.1"
+            packageVersion = "1.8.2"
             description = "استخراج ویدیو، وایت‌بورد و اسلاید از کلاس‌های ضبط‌شده وادانا و Adobe Connect"
             vendor = "DevLookMarshall"
             copyright = "© 2026 DevLookMarshall"

@@ -2,6 +2,9 @@
 
 All notable changes to **Vadana Extractor** are documented in this file.
 
+## [1.8.2] — 2026-12-19
+- **Android Notification Fix:** Eliminated the `ACTION_UPDATE` race condition in `ExtractionService` that could leave a stuck ongoing 100% progress notification in the status bar after extraction completed or after closing the app; progress updates now synchronize directly under `notifLock` and `NotificationManager.cancel(NOTIF_ID)` clears the notification immediately upon finish, cancel, or destroy.
+
 ## [1.8.1] — 2026-12-19
 ### UI & UX
 - **Orange-Accented Completion Dialog (Android & Windows):** Replaced the inline Smart Download summary block with a dedicated modal completion dialog featuring a custom vector/SVG celebration emblem, prominent close (`×`) button, Action Orange accents, exact saved filenames & sizes, storage folder location banner, quick Open/Share actions, and full 4-item Smart Download breakdown.
