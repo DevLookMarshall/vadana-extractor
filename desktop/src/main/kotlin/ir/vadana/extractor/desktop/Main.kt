@@ -470,7 +470,7 @@ private fun VadanaDesktopShell(
                                 color = t.foreground
                             )
                             Text(
-                                text = "نسخه ۱.۹.۱ • دسکتاپ",
+                                text = "نسخه ۱.۹.۲ • دسکتاپ",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = t.tertiaryForeground
                             )

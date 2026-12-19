@@ -336,7 +336,7 @@ class DesktopController {
                                     outFile = mp4Target,
                                     pdfPaths = pdfPaths,
                                     quality = quality,
-                                    maxFps = 1f
+                                    maxFps = 2f
                                 ) { msg, rawPct ->
                                     val mapped = (38 + ((rawPct - 25).coerceAtLeast(0) * 56 / 75)).coerceIn(38, 94)
                                     if (mapped != lastLoggedPct) {
@@ -504,7 +504,7 @@ class DesktopController {
                                 outFile = outFile,
                                 pdfPaths = pdfs,
                                 quality = quality,
-                                maxFps = 1f
+                                maxFps = 2f
                             ) { msg, pct ->
                                 if (pct != lastLoggedPct) {
                                     lastLoggedPct = pct

@@ -180,7 +180,16 @@ object DesktopVideoEngine {
         }
 
         var lastEmit = -1_000_000_000L
+        var pendingPage: PageKey? = null
+        var pendingTime = 0L
         val nav = WhiteboardParser.cleanNav(wb.nav)
+
+        fun flushPending() {
+            val pp = pendingPage ?: return
+            emit(pendingTime, pp)
+            lastEmit = pendingTime
+            pendingPage = null
+        }
 
         try {
             if (nav.isNotEmpty()) {
@@ -192,10 +201,14 @@ object DesktopVideoEngine {
                 var displayed: PageKey? = null
                 val total = max(1, stream.size)
                 stream.forEachIndexed { i, (t, kind, payload) ->
+                    if (pendingPage != null && t - pendingTime >= intervalMs) {
+                        flushPending()
+                    }
                     if (kind == 0) {
                         val pk = payload as PageKey
                         ensure(pk)
                         if (pk != displayed) {
+                            flushPending()
                             displayed = pk
                             emit(t, pk)
                             lastEmit = t
@@ -203,13 +216,20 @@ object DesktopVideoEngine {
                     } else {
                         val ev = payload as WhiteboardEvent
                         applyEvent(ev)
-                        if (ev.pageKey == displayed && t - lastEmit >= intervalMs) {
-                            emit(t, ev.pageKey)
-                            lastEmit = t
+                        if (ev.pageKey == displayed) {
+                            if (t - lastEmit >= intervalMs) {
+                                pendingPage = null
+                                emit(t, ev.pageKey)
+                                lastEmit = t
+                            } else {
+                                pendingPage = ev.pageKey
+                                pendingTime = t
+                            }
                         }
                     }
                     if (i % 15 == 0) onProgress?.invoke(i, total)
                 }
+                flushPending()
                 if (displayed != null && (frames.isEmpty() || frames.last().first < wb.durationMs / 1000.0)) {
                     emit(wb.durationMs, displayed!!)
                 }
@@ -217,14 +237,22 @@ object DesktopVideoEngine {
                 var current: PageKey? = null
                 val total = max(1, wb.events.size)
                 wb.events.forEachIndexed { i, ev ->
+                    if (pendingPage != null && (ev.pageKey != pendingPage || ev.t - pendingTime >= intervalMs)) {
+                        flushPending()
+                    }
                     applyEvent(ev)
                     current = ev.pageKey
                     if (ev.t - lastEmit >= intervalMs) {
+                        pendingPage = null
                         emit(ev.t, ev.pageKey)
                         lastEmit = ev.t
+                    } else {
+                        pendingPage = ev.pageKey
+                        pendingTime = ev.t
                     }
                     if (i % 15 == 0) onProgress?.invoke(i, total)
                 }
+                flushPending()
                 if (current != null && (frames.isEmpty() || frames.last().first < wb.durationMs / 1000.0)) {
                     emit(wb.durationMs, current!!)
                 }
@@ -255,7 +283,7 @@ object DesktopVideoEngine {
         outFile: File,
         pdfPaths: List<File> = emptyList(),
         quality: VideoQuality = VideoQuality.FHD_1080,
-        maxFps: Float = 1f,
+        maxFps: Float = 2f,
         onProgress: ((String, Int) -> Unit)? = null
     ): File? {
         workDir.mkdirs()
@@ -322,6 +350,7 @@ object DesktopVideoEngine {
         val ssDir = File(workDir, "ss").apply { mkdirs() }
         val windows = mutableListOf<Pair<Double, Double>>()
         val ssFrames = mutableListOf<Pair<Double, File>>()
+        val shareFps = 2
 
         shares.forEachIndexed { si, s ->
             val flvName = "${s.name}.flv"
@@ -330,7 +359,7 @@ object DesktopVideoEngine {
             val start = s.startMs / 1000.0
             val dur = TimelineCore.metaSeconds(zf, "${s.name}.xml").let { if (it > 0) it else 60.0 }
             val pat = File(ssDir, "${si}_%05d.jpg").absolutePath
-            val vf = "fps=1,scale=${quality.width}:${quality.height}:force_original_aspect_ratio=decrease," +
+            val vf = "fps=$shareFps,scale=${quality.width}:${quality.height}:force_original_aspect_ratio=decrease," +
                 "pad=${quality.width}:${quality.height}:(ow-iw)/2:(oh-ih)/2:color=black"
             DesktopFfmpegRunner.run(
                 listOf("-y", "-loglevel", "error", "-i", flvFile.absolutePath, "-vf", vf, pat)
@@ -339,7 +368,7 @@ object DesktopVideoEngine {
             while (true) {
                 val f = File(ssDir, String.format(Locale.US, "%d_%05d.jpg", si, k + 1))
                 if (!f.exists()) break
-                ssFrames.add((start + k) to f)
+                ssFrames.add((start + k / shareFps.toDouble()) to f)
                 k++
             }
             if (k > 0) windows.add(start to (start + dur))
@@ -382,7 +411,8 @@ object DesktopVideoEngine {
             args += listOf("-i", audioFile.absolutePath)
         }
         args += listOf(
-            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "26",
+            "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "22",
+            "-g", "6", "-keyint_min", "2",
             "-pix_fmt", "yuv420p",
             "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
             "-r", "2",

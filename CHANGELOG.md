@@ -2,6 +2,12 @@
 
 All notable changes to **Vadana Extractor** are documented in this file.
 
+## [1.9.2] — 2026-12-19
+- **Instant Video Seeking & Zero Delayed Pen Strokes (Android & Windows):**
+  - Added short 3-second H.264 keyframe intervals (`-r 2 -g 6 -keyint_min 2`) so scrubbing/seeking forward or backward in players and Telegram is instant instead of jumping 2–4 minutes.
+  - Added **Trailing Flush** in whiteboard frame rendering so rapid pen strokes are never left unrendered during pauses before the next stroke.
+  - Upgraded whiteboard and screen-share sampling to `2 fps` with sharper encoding (`-crf 23 -preset ultrafast` on Android for fast mobile speed; `-crf 22 -preset veryfast` on Windows for crisp desktop clarity).
+
 ## [1.9.1] — 2026-12-19
 - **Windows Custom Title Bar & Clean Process Name:** Replaced the default white Windows title bar with a theme-matched custom draggable title bar (`#091214` dark / `#E6F7F4` light), set the `V` app icon on the window, and simplified the window title to `Vadana Extractor` to prevent garbled RTL titles in Task Manager.
 - **Windows RAM Optimization:** Added G1GC heap-shrinking JVM flags (`-XX:+UseG1GC`, `-XX:MaxHeapFreeRatio=25`, `-XX:MinHeapFreeRatio=10`, `-Xmx768m`) and post-extraction memory reclaim so RAM returns to normal after multiple downloads.
