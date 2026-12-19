@@ -2,6 +2,8 @@ package ir.vadana.extractor.core
 
 import com.sun.net.httpserver.HttpServer
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.net.InetSocketAddress
@@ -21,6 +23,59 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CoreUnitTests {
+
+    /**
+     * Test-only OkHttpClient that maps synthetic HTTPS public origins onto local HttpServer
+     * sockets so ConnectClient and RedirectPolicy execute 100% unmodified production security checks.
+     */
+    private fun localRoutingClient(portMap: Map<Int, Int>): OkHttpClient {
+        val rawTransport = OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        return OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor { chain ->
+                val origReq = chain.request()
+                val localPort = portMap[origReq.url.port]
+                    ?: error("Unmapped test port: ${origReq.url.port}")
+                val localUrl = origReq.url.newBuilder()
+                    .scheme("http")
+                    .host("127.0.0.1")
+                    .port(localPort)
+                    .build()
+                val forwarded: Request = origReq.newBuilder().url(localUrl).build()
+                val innerCall = rawTransport.newCall(forwarded)
+                // Propagate outer cancellation immediately to the inner TCP socket call
+                val cancelWatcher = thread(isDaemon = true) {
+                    while (!innerCall.isCanceled() && !innerCall.isExecuted()) {
+                        if (chain.call().isCanceled()) {
+                            innerCall.cancel()
+                            break
+                        }
+                        Thread.sleep(10)
+                    }
+                    while (!innerCall.isCanceled()) {
+                        if (chain.call().isCanceled()) {
+                            innerCall.cancel()
+                            break
+                        }
+                        try {
+                            Thread.sleep(15)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                }
+                try {
+                    innerCall.execute()
+                } finally {
+                    cancelWatcher.interrupt()
+                }
+            }
+            .build()
+    }
 
     @Test
     fun parseAndValidateRecordingUrlsEnforcesHttpsAndPublicHosts() {
@@ -102,18 +157,19 @@ class CoreUnitTests {
         val serverA = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         serverA.createContext("/start") { ex ->
             originCookie.set(ex.requestHeaders.getFirst("Cookie"))
-            val loc = "http://127.0.0.1:${serverB.address.port}/final?session=topsecret&keep=yes"
-            ex.responseHeaders.add("Location", loc)
+            // Redirect to same host on a DIFFERENT HTTPS port (443 -> 8443)
+            ex.responseHeaders.add("Location", "https://vadavc13.ec.iau.ir:8443/final?session=topsecret&keep=yes")
             ex.sendResponseHeaders(302, -1)
             ex.close()
         }
         serverA.start()
 
         try {
+            val http = localRoutingClient(mapOf(443 to serverA.address.port, 8443 to serverB.address.port))
             val client = ConnectClient(
-                host = "http://127.0.0.1:${serverA.address.port}",
+                host = "https://vadavc13.ec.iau.ir",
                 token = "topsecret",
-                allowLoopbackForTest = true
+                http = http
             )
             val body = client.getText("/start")
             assertEquals("OK", body)
@@ -150,10 +206,11 @@ class CoreUnitTests {
         val tmpDir = Files.createTempDirectory("vadana_http_cancel").toFile()
         try {
             val dest = File(tmpDir, "partial.bin")
+            val http = localRoutingClient(mapOf(443 to server.address.port))
             val client = ConnectClient(
-                host = "http://127.0.0.1:${server.address.port}",
+                host = "https://vadavc13.ec.iau.ir",
                 token = "",
-                allowLoopbackForTest = true
+                http = http
             )
             val errRef = AtomicReference<Throwable?>(null)
             val doneLatch = CountDownLatch(1)
@@ -290,7 +347,6 @@ class CoreUnitTests {
 
         val tmpDir = Files.createTempDirectory("vadana_smart_test").toFile()
         try {
-            // Case A: Video exists -> audio included in video
             val mp4 = File(tmpDir, "class_video.mp4").apply { writeBytes(ByteArray(2048)) }
             val videoSummary = SmartDownloadSummary.build(
                 videoFile = mp4,
@@ -303,7 +359,6 @@ class CoreUnitTests {
             assertEquals(SmartItemState.NOT_AVAILABLE, videoSummary.items[1].state)
             assertEquals(SmartItemState.INCLUDED_IN_VIDEO, videoSummary.items[3].state)
 
-            // Case B: Audio-only class -> video NOT_AVAILABLE, audio SAVED
             val m4a = File(tmpDir, "class_audio.m4a").apply { writeBytes(ByteArray(1024)) }
             val audioOnlySummary = SmartDownloadSummary.build(
                 videoFile = null,

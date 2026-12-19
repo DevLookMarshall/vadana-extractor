@@ -39,24 +39,22 @@ object RedirectPolicy {
     fun evaluate(
         origin: HttpUrl,
         current: HttpUrl,
-        locationHeader: String,
-        allowLoopbackForTest: Boolean = false
+        locationHeader: String
     ): RedirectDecision {
         val resolved = current.resolve(locationHeader)
             ?: throw IOException("آدرس تغییر مسیر نامعتبر است.")
 
-        // Strictly block HTTPS -> HTTP downgrade or any non-HTTPS target outside test loopback
         if (current.scheme.equals("https", ignoreCase = true) &&
             resolved.scheme.equals("http", ignoreCase = true)
         ) {
             throw SecurityException("تغییر مسیر ناامن از HTTPS به HTTP مسدود شد.")
         }
-        if (!allowLoopbackForTest && !resolved.scheme.equals("https", ignoreCase = true)) {
+        if (!resolved.scheme.equals("https", ignoreCase = true)) {
             throw SecurityException("فقط تغییر مسیر امن HTTPS مجاز است.")
         }
 
         val targetUri = resolved.toUri()
-        if (!allowLoopbackForTest && !RecordingParser.isSafePublicHost(targetUri)) {
+        if (!RecordingParser.isSafePublicHost(targetUri)) {
             throw SecurityException("تغییر مسیر به دامنه غیرمجاز مسدود شد: ${targetUri.host}")
         }
 
@@ -175,19 +173,18 @@ object RecordingParser {
 class ConnectClient internal constructor(
     host: String,
     private val token: String,
-    private val allowLoopbackForTest: Boolean = false
+    private val http: OkHttpClient
 ) {
-    constructor(host: String, token: String) : this(host, token, allowLoopbackForTest = false)
+    constructor(host: String, token: String) : this(host, token, buildStandardClient())
 
     private val baseHost = host.trimEnd('/')
     private val originUrl: HttpUrl = baseHost.toHttpUrlOrNull()
         ?: throw IllegalArgumentException("آدرس میزبان نامعتبر است: $baseHost")
-    private val http: OkHttpClient = buildStandardClient()
     private val cancelled = AtomicBoolean(false)
 
     init {
-        if (!allowLoopbackForTest && !originUrl.scheme.equals("https", ignoreCase = true)) {
-            throw SecurityException("فقط اتصال امن HTTPS پشتیبانی می‌شود.")
+        if (!RecordingParser.isSafePublicHost(originUrl.toUri())) {
+            throw SecurityException("فقط اتصال امن HTTPS به میزبان معتبر مجاز است.")
         }
     }
 
@@ -253,8 +250,7 @@ class ConnectClient internal constructor(
                 val decision = RedirectPolicy.evaluate(
                     origin = originUrl,
                     current = currentUrl,
-                    locationHeader = loc,
-                    allowLoopbackForTest = allowLoopbackForTest
+                    locationHeader = loc
                 )
                 currentUrl = decision.nextUrl
                 hops++
