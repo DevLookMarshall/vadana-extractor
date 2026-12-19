@@ -24,6 +24,11 @@ dependencies {
     implementation(compose.materialIconsExtended)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.8.1")
     implementation("org.apache.pdfbox:pdfbox:3.0.3")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 compose.desktop {
@@ -33,7 +38,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "VadanaExtractor"
-            packageVersion = "1.8.0"
+            packageVersion = "1.8.1"
             description = "استخراج ویدیو، وایت‌بورد و اسلاید از کلاس‌های ضبط‌شده وادانا و Adobe Connect"
             vendor = "DevLookMarshall"
             copyright = "© 2026 DevLookMarshall"

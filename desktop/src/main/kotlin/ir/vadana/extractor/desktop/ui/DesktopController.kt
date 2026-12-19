@@ -1,6 +1,7 @@
 package ir.vadana.extractor.desktop.ui
 
 import ir.vadana.extractor.core.ConnectClient
+import ir.vadana.extractor.core.ExtractionCompletionReport
 import ir.vadana.extractor.core.FileSafety
 import ir.vadana.extractor.core.OutputMode
 import ir.vadana.extractor.core.RecordingParser
@@ -36,7 +37,6 @@ data class DesktopUiState(
     val customName: String = "",
     val mode: OutputMode = OutputMode.SMART_ALL,
     val smartIncludeSeparateAudio: Boolean = false,
-    val allowLegacySsl: Boolean = false,
     val quality: VideoQuality = VideoQuality.FHD_1080,
     val outputDir: File = defaultOutputDir(),
     val isRunning: Boolean = false,
@@ -44,6 +44,7 @@ data class DesktopUiState(
     val progress: Int = 0,
     val error: String? = null,
     val smartSummary: SmartDownloadSummary? = null,
+    val completionReport: ExtractionCompletionReport? = null,
     val lastSessionDir: File? = null,
     val logs: List<String> = emptyList(),
     val outputFiles: List<File> = emptyList(),
@@ -91,12 +92,12 @@ class DesktopController {
     }
 
     fun clearLogs() = _state.update { it.copy(logs = emptyList()) }
+    fun dismissCompletionDialog() = _state.update { it.copy(completionReport = null) }
     fun toggleTheme() = _state.update { it.copy(darkTheme = !it.darkTheme) }
     fun onUrlChange(url: String) = _state.update { it.copy(url = url, localZipPath = null, error = null) }
     fun onCustomNameChange(name: String) = _state.update { it.copy(customName = name) }
     fun onModeChange(mode: OutputMode) = _state.update { it.copy(mode = mode) }
     fun onSmartSeparateAudioChange(enabled: Boolean) = _state.update { it.copy(smartIncludeSeparateAudio = enabled) }
-    fun onAllowLegacySslChange(enabled: Boolean) = _state.update { it.copy(allowLegacySsl = enabled) }
     fun onQualityChange(quality: VideoQuality) = _state.update { it.copy(quality = quality) }
 
     fun onLocalZipSelected(file: File) {
@@ -194,7 +195,6 @@ class DesktopController {
         val mode = st.mode
         val quality = st.quality
         val chosenName = st.customName
-        val allowLegacySsl = st.allowLegacySsl
         val includeSepAudio = st.smartIncludeSeparateAudio
         val outputRoot = st.outputDir.apply { mkdirs() }
 
@@ -207,19 +207,20 @@ class DesktopController {
                     isRunning = true,
                     error = null,
                     smartSummary = null,
+                    completionReport = null,
                     lastSessionDir = null,
                     logs = emptyList(),
                     progress = 2,
                     statusText = "آماده‌سازی عملیات..."
                 )
             }
-            log("START mode=${mode.name} quality=${quality.name} strictTls=${!allowLegacySsl}")
+            log("START mode=${mode.name} quality=${quality.name} strictTls=true")
             val workDir = File(System.getProperty("java.io.tmpdir"), "vadana_work_${System.currentTimeMillis()}").apply { mkdirs() }
             val inProgressOutputs = mutableListOf<File>()
 
             try {
-                FileSafety.ensureFreeSpace(outputRoot)
-                FileSafety.ensureFreeSpace(workDir)
+                FileSafety.ensureFreeSpace(outputRoot) { log("WARNING: $it") }
+                FileSafety.ensureFreeSpace(workDir) { log("WARNING: $it") }
 
                 var client: ConnectClient? = null
                 val zipFile: File
@@ -233,7 +234,7 @@ class DesktopController {
                 } else {
                     var rec = parsed!!
                     log("URL host=${rec.host} recId=${rec.recId} hasToken=${rec.token.isNotEmpty()}")
-                    val c = ConnectClient(rec.host, rec.token, allowLegacySsl = allowLegacySsl)
+                    val c = ConnectClient(rec.host, rec.token)
                     client = c
                     activeClient = c
                     val dlZip = File(workDir, "${rec.recId}.zip")
@@ -261,7 +262,7 @@ class DesktopController {
                         checkCancelled()
                         if (e.message?.contains("SSL") == true) throw e
                         log("Direct ZIP failed: ${e.message}. Trying room resolve...")
-                        val resolved = RecordingParser.resolveRoomRecording(rec, allowLegacySsl = allowLegacySsl)
+                        val resolved = RecordingParser.resolveRoomRecording(rec)
                         if (resolved != null && resolved != rec.recId) {
                             log("Resolved room -> recId=$resolved")
                             rec = rec.copy(recId = resolved)
@@ -391,10 +392,25 @@ class DesktopController {
                                 audioError = audioErr,
                                 audioIncludedInVideo = audioIncludedInVideo
                             )
-                            _state.update { it.copy(smartSummary = summary, lastSessionDir = sessionOutDir) }
                             if (summary.items.none { it.state == SmartItemState.SAVED }) {
+                                _state.update { it.copy(smartSummary = summary, lastSessionDir = sessionOutDir) }
                                 throw RuntimeException(summary.headline)
                             }
+                            val savedList = buildList {
+                                videoFile?.let { add(it) }
+                                wbFile?.let { add(it) }
+                                addAll(rawSlides)
+                                audioFile?.let { add(it) }
+                            }
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.SMART_ALL,
+                                headline = summary.headline,
+                                savedFiles = savedList,
+                                saveLocationLabel = sessionOutDir.absolutePath,
+                                saveLocationSubtext = "فایل‌ها با نام یکتا در پوشه خروجی ویندوز ذخیره شدند.",
+                                smartSummary = summary
+                            )
+                            _state.update { it.copy(smartSummary = summary, completionReport = report, lastSessionDir = sessionOutDir) }
                             updateProgress(summary.headline, 100)
                         }
 
@@ -409,7 +425,14 @@ class DesktopController {
                             if (saved.isEmpty()) {
                                 throw RuntimeException("هیچ فایل یا اسلاید اشتراک‌گذاری‌شده‌ای در این کلاس پیدا نشد.")
                             }
-                            _state.update { it.copy(lastSessionDir = sessionOutDir) }
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.SLIDES,
+                                headline = "${saved.size} فایل اسلاید و جزوه با موفقیت دانلود شد.",
+                                savedFiles = saved,
+                                saveLocationLabel = sessionOutDir.absolutePath,
+                                saveLocationSubtext = "اسلایدها در پوشه کلاس ذخیره شدند."
+                            )
+                            _state.update { it.copy(completionReport = report, lastSessionDir = sessionOutDir) }
                             updateProgress("${saved.size} فایل با موفقیت ذخیره شد!", 100)
                         }
 
@@ -421,7 +444,14 @@ class DesktopController {
                                 ?: throw RuntimeException("هیچ فایل صوتی قابل استخراجی در این کلاس پیدا نشد.")
                             inProgressOutputs.remove(outFile)
                             log("Audio saved: ${result.absolutePath}")
-                            _state.update { it.copy(lastSessionDir = sessionOutDir) }
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.AUDIO,
+                                headline = "فایل صوتی کامل کلاس با موفقیت استخراج شد.",
+                                savedFiles = listOf(result),
+                                saveLocationLabel = sessionOutDir.absolutePath,
+                                saveLocationSubtext = "فایل صوتی در پوشه کلاس ذخیره شد."
+                            )
+                            _state.update { it.copy(completionReport = report, lastSessionDir = sessionOutDir) }
                             updateProgress("فایل صوتی آماده شد!", 100)
                         }
 
@@ -442,7 +472,14 @@ class DesktopController {
                                 ?: throw RuntimeException("هیچ صفحه وایت‌بوردی در این کلاس پیدا نشد.")
                             inProgressOutputs.remove(outFile)
                             log("Whiteboard PDF saved: ${result.absolutePath}")
-                            _state.update { it.copy(lastSessionDir = sessionOutDir) }
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.WHITEBOARD_PDF,
+                                headline = "PDF دست‌نویس وایت‌بورد کلاس با موفقیت ساخته شد.",
+                                savedFiles = listOf(result),
+                                saveLocationLabel = sessionOutDir.absolutePath,
+                                saveLocationSubtext = "فایل PDF دست‌نویس در پوشه کلاس ذخیره شد."
+                            )
+                            _state.update { it.copy(completionReport = report, lastSessionDir = sessionOutDir) }
                             updateProgress("PDF وایت‌بورد آماده شد!", 100)
                         }
 
@@ -477,7 +514,14 @@ class DesktopController {
                             } ?: throw RuntimeException("محتوای تصویری یا صوتی برای ساخت ویدیو در این کلاس پیدا نشد.")
                             inProgressOutputs.remove(outFile)
                             log("Video saved: ${result.absolutePath} (${String.format(Locale.US, "%.1f", result.length() / (1024.0 * 1024.0))} MB)")
-                            _state.update { it.copy(lastSessionDir = sessionOutDir) }
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.VIDEO,
+                                headline = "ویدیوی کامل کلاس همراه با صدای سینک‌شده ساخته شد.",
+                                savedFiles = listOf(result),
+                                saveLocationLabel = sessionOutDir.absolutePath,
+                                saveLocationSubtext = "فایل ویدیو در پوشه کلاس ذخیره شد."
+                            )
+                            _state.update { it.copy(completionReport = report, lastSessionDir = sessionOutDir) }
                             updateProgress("ویدیوی کلاس با موفقیت ساخته شد!", 100)
                         }
                     }

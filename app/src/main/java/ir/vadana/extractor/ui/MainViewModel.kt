@@ -5,6 +5,7 @@ import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import ir.vadana.extractor.core.AndroidFfmpegRunner
 import ir.vadana.extractor.core.ConnectClient
+import ir.vadana.extractor.core.ExtractionCompletionReport
 import ir.vadana.extractor.core.FileSafety
 import ir.vadana.extractor.core.OutputMode
 import ir.vadana.extractor.core.RecordingParser
@@ -32,13 +33,13 @@ data class UiState(
     val showNameSheet: Boolean = false,
     val mode: OutputMode = OutputMode.SMART_ALL,
     val smartIncludeSeparateAudio: Boolean = false,
-    val allowLegacySsl: Boolean = false,
     val quality: VideoQuality = VideoQuality.HD_720,
     val isRunning: Boolean = false,
     val statusText: String = "لینک ضبط‌شده وادانا را وارد کنید",
     val progress: Int = 0,
     val error: String? = null,
     val smartSummary: SmartDownloadSummary? = null,
+    val completionReport: ExtractionCompletionReport? = null,
     val logs: List<String> = emptyList(),
     val outputFiles: List<File> = emptyList()
 )
@@ -112,7 +113,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (!RecordingParser.isValidRecording(parsed)) {
-            _state.update { it.copy(error = "لینک وادانا یا Adobe Connect معتبر نیست.") }
+            _state.update { it.copy(error = "لینک HTTPS معتبر وادانا یا Adobe Connect وارد کنید.") }
             return
         }
         _state.update { it.copy(error = null, showNameSheet = true) }
@@ -122,16 +123,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(showNameSheet = false) }
     }
 
+    fun dismissCompletionDialog() {
+        _state.update { it.copy(completionReport = null) }
+    }
+
     fun onModeChange(mode: OutputMode) {
         _state.update { it.copy(mode = mode) }
     }
 
     fun onSmartSeparateAudioChange(enabled: Boolean) {
         _state.update { it.copy(smartIncludeSeparateAudio = enabled) }
-    }
-
-    fun onAllowLegacySslChange(enabled: Boolean) {
-        _state.update { it.copy(allowLegacySsl = enabled) }
     }
 
     fun onQualityChange(quality: VideoQuality) {
@@ -174,14 +175,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (!RecordingParser.isValidRecording(parsed)) {
-            _state.update { it.copy(error = "لینک وادانا یا Adobe Connect معتبر نیست.") }
+            _state.update { it.copy(error = "لینک HTTPS معتبر وادانا یا Adobe Connect وارد کنید.") }
             return
         }
 
         val ctx = getApplication<Application>()
         val mode = _state.value.mode
         val quality = _state.value.quality
-        val allowLegacySsl = _state.value.allowLegacySsl
         val includeSepAudio = _state.value.smartIncludeSeparateAudio
         val chosenName = customFileName ?: _state.value.customName
 
@@ -192,25 +192,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 isRunning = true,
                 error = null,
                 smartSummary = null,
+                completionReport = null,
                 logs = emptyList(),
                 progress = 2,
                 statusText = "بررسی لینک کلاس..."
             )
         }
 
-        ExtractionService.launchInService(ctx, "شروع دانلود از وادانا...") {
-            log("START mode=${mode.name} quality=${quality.name} strictTls=${!allowLegacySsl}")
+        ExtractionService.launchInService(
+            context = ctx,
+            initialText = "شروع دانلود از وادانا...",
+            onCancel = {
+                cancelRequested.set(true)
+                activeClient?.cancel()
+                AndroidFfmpegRunner.cancelAll()
+            }
+        ) {
+            log("START mode=${mode.name} quality=${quality.name} strictTls=true")
             log("URL host=${parsed.host} recId=${parsed.recId} hasToken=${parsed.token.isNotEmpty()}")
 
             val workDir = File(ctx.cacheDir, "work_${parsed.recId}_${System.currentTimeMillis()}").apply { mkdirs() }
             val inProgressOutputs = mutableListOf<File>()
 
             try {
-                FileSafety.ensureFreeSpace(outputRoot)
-                FileSafety.ensureFreeSpace(workDir)
+                FileSafety.ensureFreeSpace(outputRoot) { log("WARNING: $it") }
+                FileSafety.ensureFreeSpace(workDir) { log("WARNING: $it") }
 
                 var rec = parsed
-                val client = ConnectClient(rec.host, rec.token, allowLegacySsl = allowLegacySsl)
+                val client = ConnectClient(rec.host, rec.token)
                 activeClient = client
 
                 val zipFile = File(workDir, "${rec.recId}.zip")
@@ -238,7 +247,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     checkCancelled()
                     if (e.message?.contains("SSL") == true) throw e
                     log("Direct ZIP failed: ${e.message}. Trying room resolve...")
-                    val resolved = RecordingParser.resolveRoomRecording(rec, allowLegacySsl = allowLegacySsl)
+                    val resolved = RecordingParser.resolveRoomRecording(rec)
                     if (resolved != null && resolved != rec.recId) {
                         log("Resolved room -> recId=$resolved")
                         rec = rec.copy(recId = resolved)
@@ -354,10 +363,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 audioError = audioErr,
                                 audioIncludedInVideo = audioIncludedInVideo
                             )
-                            _state.update { it.copy(smartSummary = summary) }
                             if (summary.items.none { it.state == SmartItemState.SAVED }) {
+                                _state.update { it.copy(smartSummary = summary) }
                                 throw RuntimeException(summary.headline)
                             }
+                            val savedList = buildList {
+                                videoFile?.let { add(it) }
+                                wbFile?.let { add(it) }
+                                addAll(rawSlides)
+                                audioFile?.let { add(it) }
+                            }
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.SMART_ALL,
+                                headline = summary.headline,
+                                savedFiles = savedList,
+                                saveLocationLabel = "Downloads/VadanaExtractor",
+                                saveLocationSubtext = "فایل‌ها در پوشه Downloads گوشی (بخش VadanaExtractor) و لیست فایل‌های پایین برنامه ذخیره شدند.",
+                                smartSummary = summary
+                            )
+                            _state.update { it.copy(smartSummary = summary, completionReport = report) }
                             updateProgress(summary.headline, 100)
                         }
 
@@ -373,6 +397,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             }
                             saved.forEach { exportToPublicDownloads(it) }
                             log("Saved ${saved.size} slides to Downloads/VadanaExtractor/")
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.SLIDES,
+                                headline = "${saved.size} فایل اسلاید و جزوه با موفقیت دانلود شد.",
+                                savedFiles = saved,
+                                saveLocationLabel = "Downloads/VadanaExtractor",
+                                saveLocationSubtext = "فایل‌ها در پوشه Downloads گوشی (بخش VadanaExtractor) ذخیره شدند."
+                            )
+                            _state.update { it.copy(completionReport = report) }
                             updateProgress("ذخیره شد در Downloads/VadanaExtractor (${saved.size} فایل)", 100)
                         }
 
@@ -397,6 +429,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             inProgressOutputs.remove(outPdf)
                             exportToPublicDownloads(res)
                             log("Whiteboard PDF ready: Downloads/VadanaExtractor/${res.name}")
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.WHITEBOARD_PDF,
+                                headline = "PDF دست‌نویس وایت‌بورد کلاس با موفقیت ساخته شد.",
+                                savedFiles = listOf(res),
+                                saveLocationLabel = "Downloads/VadanaExtractor",
+                                saveLocationSubtext = "فایل در پوشه Downloads گوشی (بخش VadanaExtractor) ذخیره شد."
+                            )
+                            _state.update { it.copy(completionReport = report) }
                             updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
                         }
 
@@ -411,6 +451,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             inProgressOutputs.remove(outAudio)
                             exportToPublicDownloads(res)
                             log("Audio ready: Downloads/VadanaExtractor/${res.name}")
+                            val report = ExtractionCompletionReport(
+                                mode = OutputMode.AUDIO,
+                                headline = "فایل صوتی کامل کلاس با موفقیت استخراج شد.",
+                                savedFiles = listOf(res),
+                                saveLocationLabel = "Downloads/VadanaExtractor",
+                                saveLocationSubtext = "فایل صوتی در پوشه Downloads گوشی (بخش VadanaExtractor) ذخیره شد."
+                            )
+                            _state.update { it.copy(completionReport = report) }
                             updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
                         }
 
@@ -455,11 +503,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 inProgressOutputs.remove(fallbackAudio)
                                 exportToPublicDownloads(fallbackAudio)
                                 log("Fallback audio saved: Downloads/VadanaExtractor/${fallbackAudio.name}")
+                                val report = ExtractionCompletionReport(
+                                    mode = OutputMode.AUDIO,
+                                    headline = "این کلاس محتوای ویدیویی نداشت؛ فایل صوتی کامل استخراج شد.",
+                                    savedFiles = listOf(fallbackAudio),
+                                    saveLocationLabel = "Downloads/VadanaExtractor",
+                                    saveLocationSubtext = "فایل صوتی در پوشه Downloads گوشی (بخش VadanaExtractor) ذخیره شد."
+                                )
+                                _state.update { it.copy(completionReport = report) }
                                 updateProgress("ذخیره شد در Downloads/VadanaExtractor/${fallbackAudio.name}", 100)
                             } else {
                                 inProgressOutputs.remove(outMp4)
                                 exportToPublicDownloads(res)
                                 log("MP4 ready: Downloads/VadanaExtractor/${res.name} (${res.length() / (1024 * 1024)} MB)")
+                                val report = ExtractionCompletionReport(
+                                    mode = OutputMode.VIDEO,
+                                    headline = "ویدیوی کامل کلاس همراه با صدای سینک‌شده آماده شد.",
+                                    savedFiles = listOf(res),
+                                    saveLocationLabel = "Downloads/VadanaExtractor",
+                                    saveLocationSubtext = "ویدیو در پوشه Downloads گوشی (بخش VadanaExtractor) ذخیره شد."
+                                )
+                                _state.update { it.copy(completionReport = report) }
                                 updateProgress("ذخیره شد در Downloads/VadanaExtractor/${res.name}", 100)
                             }
                         }
